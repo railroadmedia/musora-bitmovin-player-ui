@@ -341,14 +341,15 @@ $musora-practice-gold: #ffae00;
     }
   }
 
-  // colors.primary[4] from the dark theme (AppStyle.ts).
+  // colors.primary[4] from the dark theme (AppStyle.ts). Sizes authored against the 136px default
+  // ring size, scaled via --ring-scale (set in toDomElement) for smaller/larger configured sizes.
   .#{$prefix}-daily-ring-clock {
     color: #404b61;
-    height: 14px;
-    margin-bottom: 4px;
+    height: calc(14px * var(--ring-scale, 1));
+    margin-bottom: calc(4px * var(--ring-scale, 1));
     // Lets the celebration checkmark overlay it via inset:0.
     position: relative;
-    width: 12px;
+    width: calc(12px * var(--ring-scale, 1));
 
     svg {
       display: block;
@@ -360,7 +361,7 @@ $musora-practice-gold: #ffae00;
   .#{$prefix}-daily-ring-time {
     color: #fff;
     font-family: 'Open Sans', sans-serif;
-    font-size: 24px;
+    font-size: calc(24px * var(--ring-scale, 1));
     font-weight: 800;
     white-space: nowrap;
 
@@ -385,7 +386,7 @@ $musora-practice-gold: #ffae00;
   .#{$prefix}-daily-ring-goal {
     color: #ebeff5;
     font-family: 'Open Sans', sans-serif;
-    font-size: 12px;
+    font-size: calc(12px * var(--ring-scale, 1));
     font-weight: 400;
     white-space: nowrap;
   }

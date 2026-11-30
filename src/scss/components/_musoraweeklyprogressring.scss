@@ -173,14 +173,15 @@ $musora-practice-gold: #ffae00;
     transform: translate(-50%, -50%);
   }
 
-  // Same color as MusoraDailyProgressRing's clock icon.
+  // Same color as MusoraDailyProgressRing's clock icon. Sizes authored against the 136px default
+  // ring size, scaled via --ring-scale (set in toDomElement) for smaller/larger configured sizes.
   .#{$prefix}-weekly-ring-calendar {
     color: #404b61;
-    height: 14px;
-    margin-bottom: 4px;
+    height: calc(14px * var(--ring-scale, 1));
+    margin-bottom: calc(4px * var(--ring-scale, 1));
     // Lets the celebration checkmark overlay it via inset:0.
     position: relative;
-    width: 12px;
+    width: calc(12px * var(--ring-scale, 1));
 
     svg {
       display: block;
@@ -191,7 +192,7 @@ $musora-practice-gold: #ffae00;
 
   // Clips the odometer/slot-roller track to a single line's height.
   .#{$prefix}-weekly-ring-count {
-    height: 30px;
+    height: calc(30px * var(--ring-scale, 1));
     overflow: hidden;
     position: relative;
   }
@@ -210,7 +211,7 @@ $musora-practice-gold: #ffae00;
     }
 
     100% {
-      transform: translateY(-30px);
+      transform: translateY(calc(-30px * var(--ring-scale, 1)));
     }
   }
 
@@ -219,10 +220,10 @@ $musora-practice-gold: #ffae00;
   .#{$prefix}-weekly-ring-count-line {
     color: #fff;
     font-family: 'Open Sans', sans-serif;
-    font-size: 24px;
+    font-size: calc(24px * var(--ring-scale, 1));
     font-weight: 800;
-    height: 30px;
-    line-height: 30px;
+    height: calc(30px * var(--ring-scale, 1));
+    line-height: calc(30px * var(--ring-scale, 1));
     text-align: center;
     white-space: nowrap;
 
@@ -247,7 +248,7 @@ $musora-practice-gold: #ffae00;
   .#{$prefix}-weekly-ring-goal {
     color: #ebeff5;
     font-family: 'Open Sans', sans-serif;
-    font-size: 12px;
+    font-size: calc(12px * var(--ring-scale, 1));
     font-weight: 400;
     white-space: nowrap;
   }

@@ -38,6 +38,12 @@ const INNER_CARD_RATIO = 100 / 136;
 // Same as MusoraDailyProgressRing's GOLD_TRACK_SIZE_RATIO.
 const GOLD_TRACK_SIZE_RATIO = 152 / 136;
 
+// Same as MusoraDailyProgressRing's DEFAULT_SIZE/STROKE_WIDTH_RATIO — lets the stroke width (an
+// SVG attribute) and the inner card's text/icon (via --ring-scale, consumed in SCSS) scale
+// proportionally when `size` is configured smaller/larger than the Figma-authored 136px default.
+const DEFAULT_SIZE = 136;
+const STROKE_WIDTH_RATIO = 12 / DEFAULT_SIZE;
+
 // Day-count slot/roller duration (see playCountOdometer).
 const ODOMETER_DURATION_MS = 400;
 
@@ -87,12 +93,13 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
   constructor(config: MusoraWeeklyProgressRingConfig = {}) {
     super(config);
 
+    const size = config.size ?? DEFAULT_SIZE;
     this.config = this.mergeConfig(
       config,
       {
         cssClass: 'ui-musora-weekly-progress-ring',
-        size: 136,
-        strokeWidth: 12,
+        size,
+        strokeWidth: Math.round(size * STROKE_WIDTH_RATIO),
         totalSegments: 7,
         gapSize: 8,
       } as MusoraWeeklyProgressRingConfig,
@@ -132,6 +139,9 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
     const svgNamespace = 'http://www.w3.org/2000/svg';
 
     element.css({ width: `${this.size}px`, height: `${this.size}px` });
+    // Lets SCSS scale the fixed-px inner-card text/icon sizes (authored against the 136px
+    // default) proportionally when this ring is configured at a different size.
+    element.get(0)?.style.setProperty('--ring-scale', (this.size / DEFAULT_SIZE).toFixed(4));
 
     const svg = document.createElementNS(svgNamespace, 'svg');
     svg.setAttribute('viewBox', `0 0 ${this.size} ${this.size}`);

@@ -68,6 +68,13 @@ function dailyFillEase(x: number): number {
 // 100px inner card at a 136px ring size, with a 6px gap to the stroke.
 const INNER_CARD_RATIO = 100 / 136;
 
+// Figma's ring is authored at 136px with a 12px stroke — this ratio lets both the stroke width
+// (an SVG attribute, not styleable via CSS) and the inner card's text/icon (via the --ring-scale
+// custom property consumed in SCSS) scale proportionally when `size` is configured smaller/larger,
+// e.g. the 98px settled size used in the up-next end-screen slot (Figma: Custom-Goals-On-The-End-Screens).
+const DEFAULT_SIZE = 136;
+const STROKE_WIDTH_RATIO = 12 / DEFAULT_SIZE;
+
 // Figma's "Progress_1 (gold)" gold-track asset is 152px at a 136px ring (it bleeds past the ring edge).
 const GOLD_TRACK_SIZE_RATIO = 152 / 136;
 
@@ -115,12 +122,13 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
   constructor(config: MusoraDailyProgressRingConfig = {}) {
     super(config);
 
+    const size = config.size ?? DEFAULT_SIZE;
     this.config = this.mergeConfig(
       config,
       {
         cssClass: 'ui-musora-daily-progress-ring',
-        size: 136,
-        strokeWidth: 12,
+        size,
+        strokeWidth: Math.round(size * STROKE_WIDTH_RATIO),
       } as MusoraDailyProgressRingConfig,
       this.config,
     );
@@ -136,6 +144,9 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     const center = this.size / 2;
 
     element.css({ width: `${this.size}px`, height: `${this.size}px` });
+    // Lets SCSS scale the fixed-px inner-card text/icon sizes (authored against the 136px
+    // default) proportionally when this ring is configured at a different size.
+    element.get(0)?.style.setProperty('--ring-scale', (this.size / DEFAULT_SIZE).toFixed(4));
 
     // Centered the same as the illustrated gold-track background below, so the masked image
     // samples from exactly the same position/scale as that static track.

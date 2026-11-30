@@ -5,8 +5,9 @@ import { UIInstanceManager } from '../UIManager';
 import { HugeReplayButton } from './buttons/HugeReplayButton';
 import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
-import { MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
+import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
+import { MusoraWeeklyProgressRing } from './MusoraWeeklyProgressRing';
 import { setAnimationSoundsEnabled } from './SoundEffects';
 
 /**
@@ -15,8 +16,9 @@ import { setAnimationSoundsEnabled } from './SoundEffects';
  * @category Containers
  */
 
-// POC ONLY — see MusoraAwardEndScreenItem.toDomElement. Must be false on main.
-const PROGRESS_RING_POC_ONLY = true;
+// The up-next ring-or-award slot only ever shows its settled, already-scaled-down state (136 * the
+// 0.72 post-animation scale keyframe — Figma: Custom-Goals-On-The-End-Screens, "Daily Goal").
+const UP_NEXT_RING_SLOT_SIZE = 98;
 
 declare const window: {
   bitmovin?: {
@@ -89,26 +91,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
       this.getDomElement().addClass(this.prefixCss('recommendations'));
     };
 
-    const setupMethodSessionScreen = (data: MethodSessionData) => {
-      clearRecommendations();
-
-      this.addComponent(
-        new MusoraMethodSessionEndScreenItem(
-          {
-            itemConfig: null, // Not using recommendations data
-            cssClasses: ['musora-method-session-end-screen-item'],
-            player: player,
-            uimanager: uimanager,
-            parentEndScreen: this,
-          },
-          data,
-        ),
-      );
-
-      this.updateComponents(); // create container DOM elements
-      this.getDomElement().addClass(this.prefixCss('recommendations'));
-    };
-
     const setupAwardEndScreen = (data: AwardData) => {
       clearRecommendations();
 
@@ -140,25 +122,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     //   thumbnail:
     //     'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
     //   delay: 5,
-    // });
-    // setupMethodSessionScreen({
-    //   lessons: [
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'completed',
-    //     },
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'next',
-    //     },
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'locked',
-    //     },
-    //   ],
-    //   sessionCompleted: true,
-    //   completedText: 'Great job! Today’s Method session has been completed.',
-    //   nextLessonDelay: 5,
     // });
     // setupAwardEndScreen({
     //   award: 'https://cdn.sanity.io/files/4032r8py/staging/9470587f03479b7c1f8019c3cbcbdfe12aa267f3.png',
@@ -206,51 +169,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
             if (window.bitmovin?.customMessageHandler) {
               const errorDetails = {
                 type: 'upnext',
-                message: error instanceof Error ? error.message : String(error),
-                stack: error instanceof Error ? error.stack : undefined,
-                name: error instanceof Error ? error.name : undefined,
-                errorType: typeof error,
-                errorString: String(error),
-              };
-              window.bitmovin.customMessageHandler.sendAsynchronous('endScreenError', JSON.stringify(errorDetails));
-            }
-          }
-        }
-      });
-
-      window.bitmovin.customMessageHandler.on('showMethodSessionEndScreen', (data?: string) => {
-        if (data) {
-          try {
-            // Decode base64 data with proper UTF-8 handling
-            const jsonString = decodeBase64UTF8(data);
-            const parsed = JSON.parse(jsonString);
-
-            if (window.bitmovin?.customMessageHandler) {
-              window.bitmovin.customMessageHandler.sendAsynchronous(
-                'endScreenMessageReceived',
-                JSON.stringify({
-                  type: 'method',
-                  data: parsed,
-                }),
-              );
-            }
-
-            setupMethodSessionScreen(parsed);
-            this.show();
-
-            if (window.bitmovin?.customMessageHandler) {
-              window.bitmovin.customMessageHandler.sendAsynchronous(
-                'endScreenShown',
-                JSON.stringify({
-                  type: 'method',
-                  isHidden: this.isHidden(),
-                }),
-              );
-            }
-          } catch (error) {
-            if (window.bitmovin?.customMessageHandler) {
-              const errorDetails = {
-                type: 'method',
                 message: error instanceof Error ? error.message : String(error),
                 stack: error instanceof Error ? error.stack : undefined,
                 name: error instanceof Error ? error.name : undefined,
@@ -314,7 +232,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
 
       window.bitmovin.customMessageHandler.on('stopCountdown', () => {
         this.getComponents().forEach(component => {
-          if (component instanceof MusoraUpNextEndScreenItem || component instanceof MusoraMethodSessionEndScreenItem) {
+          if (component instanceof MusoraUpNextEndScreenItem) {
             component.stopTimer();
             component.onStopCountdown();
           }
@@ -474,6 +392,13 @@ enum EndScreenVariant {
   Locked = 'locked',
 }
 
+/** A daily/weekly practice-progress ring's pre/post-lesson values (Figma: Custom-Goals-On-The-End-Screens). */
+interface RingProgress {
+  from: number;
+  to: number;
+  goal: number;
+}
+
 interface UpNextData {
   title: string;
   subtitle: string;
@@ -492,6 +417,18 @@ interface UpNextData {
   actionLabel?: string;
   /** Override label for the secondary/cancel button. */
   cancelLabel?: string;
+  /** Daily practice-seconds ring, shown (settled, not yet animated) in place of the award art when no `award` is set. */
+  dailyProgress?: RingProgress;
+  /** Weekly practice-days ring, shown (settled, not yet animated) when `dailyProgress` isn't set. */
+  weeklyProgress?: RingProgress;
+  /** When set, shows the award art instead of either progress ring (e.g. a path-complete award earned mid up-next flow). */
+  award?: Pick<AwardData, 'award' | 'awardTemplate' | 'awardTemplateUnearned' | 'awardBack' | 'awardBackTemplate'>;
+  /**
+   * The next lesson's own name, shown on the small content card (Figma: Custom-Goals-On-The-End-Screens).
+   * Distinct from the base `title`, which is the header's status line (e.g. "Lesson complete! Two more to go.").
+   * Only used by the "standard" (no `variant`) layout — other variants keep showing `title`/`subtitle` on the card.
+   */
+  lessonTitle?: string;
 }
 
 class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
@@ -526,6 +463,107 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       },
       this,
     );
+
+    const isStandardVariant = this.data.variant === undefined;
+
+    // Figma's "standard" layout (Custom-Goals-On-The-End-Screens): header shows the status title
+    // (not a countdown), content row shows a ring-or-award slot beside a compact next-lesson card
+    // with its own "Starting in N" countdown. Other variants (unreleased/course-complete/locked)
+    // keep their existing header+content layout unchanged — Figma doesn't cover those combined
+    // with a ring yet.
+    if (isStandardVariant) {
+      const topRow = new DOM('div', { class: this.prefixCss('top-row') });
+
+      const backButton = new DOM('button', { class: this.prefixCss('back-button') });
+      backButton.on('click', this.onBack.bind(this));
+
+      const topTitle = new DOM('div', { class: this.prefixCss('top-title') }).html(this.data.title);
+
+      const closeButton = new DOM('button', { class: this.prefixCss('close-button') });
+      closeButton.on('click', this.onClose.bind(this));
+
+      topRow.append(backButton);
+      topRow.append(topTitle);
+      topRow.append(closeButton);
+      itemElement.append(topRow);
+
+      const contentRow = new DOM('div', { class: this.prefixCss('content-row') });
+
+      // Ring-or-award slot: award art takes priority when present, else whichever progress ring
+      // was sent. Rendered already-settled (from === to) — animating the reveal is a later pass.
+      // Sized at 98px (136 * the 0.72 post-animation scale — Figma: Custom-Goals-On-The-End-Screens,
+      // "Daily Goal" scale keyframe) since this slot only ever shows the ring in its settled,
+      // already-scaled-down state, never the larger pre-animation size.
+      const ringSlot = new DOM('div', { class: this.prefixCss('up-next-ring-slot') });
+      if (this.data.award) {
+        const awardFlip = new MusoraAwardFlip({ size: UP_NEXT_RING_SLOT_SIZE });
+        awardFlip.setAward({
+          front: this.data.award.award || this.data.award.awardTemplate || '',
+          unearned: this.data.award.awardTemplateUnearned,
+          back: this.data.award.awardBack || this.data.award.awardBackTemplate,
+        });
+        ringSlot.append(awardFlip.getDomElement());
+      } else if (this.data.dailyProgress) {
+        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
+        ringSlot.append(dailyRing.getDomElement());
+        dailyRing.animateProgress(this.data.dailyProgress.to, this.data.dailyProgress.to, this.data.dailyProgress.goal);
+      } else if (this.data.weeklyProgress) {
+        const weeklyRing = new MusoraWeeklyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
+        ringSlot.append(weeklyRing.getDomElement());
+        weeklyRing.setFilledSegmentsInstant(this.data.weeklyProgress.to);
+      }
+      contentRow.append(ringSlot);
+
+      contentRow.append(new DOM('div', { class: this.prefixCss('divider') }));
+
+      const nextLessonColumn = new DOM('div', { class: this.prefixCss('next-lesson-column') });
+
+      const upNextText = new DOM('div', { class: this.prefixCss('up-next-text') });
+      if (this.data.disableCountdown) {
+        upNextText.html('Up Next');
+      } else {
+        upNextText.html('Starting in ');
+        const timer = new DOM('span', { class: this.prefixCss('timer') }).html(this.countdownValue.toString());
+        upNextText.append(timer);
+      }
+      this.upNextTextElement = upNextText;
+      nextLessonColumn.append(upNextText);
+
+      const nextLessonCard = new DOM('div', { class: this.prefixCss('next-lesson-card') });
+      const thumbnail = new DOM('div', { class: this.prefixCss('thumbnail') }).css({
+        'background-image': `url(${this.data.thumbnail})`,
+      });
+      thumbnail.on('click', this.onCardPress.bind(this, 0));
+      const lessonTitle = new DOM('div', { class: this.prefixCss('title') }).html(this.data.lessonTitle || '');
+      nextLessonCard.append(thumbnail);
+      nextLessonCard.append(lessonTitle);
+      nextLessonColumn.append(nextLessonCard);
+
+      contentRow.append(nextLessonColumn);
+      itemElement.append(contentRow);
+
+      const buttonRow = new DOM('div', { class: this.prefixCss('button-row') });
+      const cancelLabel = this.data.cancelLabel || (this.data.disableCountdown ? 'Replay' : 'Cancel');
+      const playNowLabel = this.data.actionLabel || 'Play Now';
+
+      const cancelButton = new DOM('button', { class: this.prefixCss('cancel-button') }).html(cancelLabel);
+      if (this.data.disableCountdown) {
+        cancelButton.on('click', this.onReplay.bind(this));
+      } else {
+        this.cancelButtonHandler = this.onCancel.bind(this);
+        cancelButton.on('click', this.cancelButtonHandler!);
+        this.cancelButtonElement = cancelButton;
+      }
+
+      const playNowButton = new DOM('button', { class: this.prefixCss('play-now-button') }).html(playNowLabel);
+      playNowButton.on('click', this.onAction.bind(this));
+
+      buttonRow.append(cancelButton);
+      buttonRow.append(playNowButton);
+      itemElement.append(buttonRow);
+
+      return itemElement;
+    }
 
     // Row 1: "Up Next in 5" text and replay button
     const topRow = new DOM('div', {
@@ -714,273 +752,11 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
   }
 }
 
-enum MethodSessionStatus {
-  Completed = 'completed',
-  Next = 'next',
-  Upcoming = 'upcoming',
-  Locked = 'locked',
-}
-
-interface MethodSessionData {
-  lessons: {
-    thumbnail: string;
-    status: MethodSessionStatus;
-    /** When true, render this lesson with the locked overlay and label, regardless of status. */
-    need_access?: boolean;
-  }[];
-  sessionCompleted: boolean;
-  completedText: string;
-  nextLessonDelay: number;
-  /**
-   * Optional UI variant hint.
-   * - 'locked' – disables the countdown auto-advance and primary CTA defaults to "Unlock Next Lesson".
-   *   Per-lesson lock overlays are driven by each lesson's `need_access` flag.
-   */
-  variant?: 'locked';
-  /** Override label for the primary action button (Play Now / Keep Going / Unlock Next Lesson). */
-  actionLabel?: string;
-  /** Override label for the secondary/cancel button. */
-  cancelLabel?: string;
-  /** Override the title shown when the session is complete. */
-  sessionCompletedTitle?: string;
-  /** When true, disable countdown and auto-advance, showing post-Cancel state instead. */
-  disableCountdown?: boolean;
-}
-
-class MusoraMethodSessionEndScreenItem extends MusoraStandardEndScreenItem {
-  data: MethodSessionData;
-  private nextLabelElement: DOM | null = null;
-  private cancelButtonElement: DOM | null = null;
-  private cancelButtonHandler: (() => void) | null = null;
-
-  constructor(config: MusoraStandardEndScreenItemConfig, data: MethodSessionData) {
-    super(config);
-    this.data = data;
-    if (!data.sessionCompleted && !data.disableCountdown && data.variant !== 'locked') {
-      this.setupTimer(data.nextLessonDelay);
-    } else {
-      // When countdown is disabled or sessionCompleted, set countdownValue to 0
-      this.countdownValue = 0;
-    }
-  }
-
-  protected toDomElement(): DOM {
-    const itemElement = new DOM(
-      'div',
-      {
-        id: this.config.id || '',
-        class: this.getCssClasses(),
-      },
-      this,
-    );
-
-    const topRow = new DOM('div', {
-      class: this.prefixCss('top-row'),
-    });
-
-    const backButton = new DOM('button', {
-      class: this.prefixCss('back-button'),
-    });
-
-    backButton.on('click', this.onBack.bind(this));
-
-    const topTitle = new DOM('div', {
-      class: this.prefixCss('top-title'),
-    }).html(
-      this.data.sessionCompleted
-        ? this.data.sessionCompletedTitle || 'Method Session Complete!'
-        : "Here's What To Do Today",
-    );
-
-    const closeButton = new DOM('button', {
-      class: this.prefixCss('close-button'),
-    });
-
-    closeButton.on('click', this.onClose.bind(this));
-
-    topRow.append(backButton);
-    topRow.append(topTitle);
-    topRow.append(closeButton);
-    itemElement.append(topRow);
-
-    // Center row with suggested lessons
-    const contentRow = new DOM('div', {
-      class: this.prefixCss('content-row'),
-    });
-
-    const thumbnailContainer = new DOM('div', {
-      class: this.prefixCss('thumbnail-container'),
-    });
-
-    contentRow.append(thumbnailContainer);
-
-    this.data.lessons.forEach((item, index) => {
-      // need_access takes priority over completion: if the user has lost access,
-      // show the lock even if they previously completed the lesson
-      const isLocked = item.need_access;
-      const isCompleted = !isLocked && (item.status === MethodSessionStatus.Completed || this.data.sessionCompleted);
-
-      const contentItem = new DOM('div', {
-        class: this.prefixCss('session-step'),
-      });
-
-      const thumbnail = new DOM('div', {
-        class: this.prefixCss('thumbnail'),
-      }).css({
-        'background-image': 'url(' + item.thumbnail + ')',
-      });
-
-      thumbnail.on('click', this.onCardPress.bind(this, index));
-
-      if (isLocked) {
-        const cover = new DOM('div', {
-          class: this.prefixCss('locked'),
-        });
-
-        thumbnail.append(cover);
-      } else if (isCompleted) {
-        const cover = new DOM('div', {
-          class: this.prefixCss('completed'),
-        });
-
-        thumbnail.append(cover);
-      }
-
-      contentItem.append(thumbnail);
-
-      if (!this.data.sessionCompleted) {
-        if (item.status === MethodSessionStatus.Next) {
-          // Render timer only if countdown is enabled and active (not disabled or completed)
-          const hasCountdown =
-            !this.data.disableCountdown && this.countdownValue !== undefined && this.countdownValue > 0;
-          const label = new DOM('div', {
-            class: hasCountdown ? `${this.prefixCss(`label`)} ${this.prefixCss('time')}` : `${this.prefixCss(`label`)}`,
-          }).html(hasCountdown ? 'Starting in ' : 'Up Next');
-
-          if (hasCountdown) {
-            const time = new DOM('span', {
-              class: this.prefixCss('timer'),
-            }).html(this.countdownValue.toString());
-            label.append(time);
-            this.nextLabelElement = label;
-          }
-
-          contentItem.append(label);
-        } else if (isLocked || item.status === MethodSessionStatus.Locked) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)} ${this.prefixCss('locked')}`,
-          }).html('Locked');
-
-          contentItem.append(label);
-        } else if (item.status === MethodSessionStatus.Completed) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)} ${this.prefixCss('completed')}`,
-          }).html('Completed');
-
-          contentItem.append(label);
-        } else if (item.status === MethodSessionStatus.Upcoming) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)}`,
-          }).html('Upcoming');
-
-          contentItem.append(label);
-        }
-      }
-
-      thumbnailContainer.append(contentItem);
-    });
-
-    if (this.data.sessionCompleted) {
-      const completeContainer = new DOM('div', {
-        class: this.prefixCss('complete-container'),
-      });
-
-      const completeImage = new DOM('div', {
-        class: this.prefixCss('complete-image'),
-      }).html('');
-
-      const completeText = new DOM('div', {
-        class: this.prefixCss('complete-text'),
-      }).html(this.data.completedText);
-
-      completeContainer.append(completeImage);
-      completeContainer.append(completeText);
-      contentRow.append(completeContainer);
-    }
-
-    itemElement.append(contentRow);
-
-    // Button row inside text area
-    const buttonRow = new DOM('div', {
-      class: this.prefixCss('button-row'),
-    });
-
-    const isLockedVariant = this.data.variant === 'locked';
-    const isCountdownDisabled = this.data.disableCountdown && !this.data.sessionCompleted;
-    let defaultCancelLabel = this.data.sessionCompleted ? 'Back to Home' : 'Cancel';
-    let defaultPlayNowLabel = this.data.sessionCompleted ? 'Keep Going' : 'Play Now';
-    if (isLockedVariant) {
-      defaultPlayNowLabel = 'Unlock Next Lesson';
-      // Locked has no countdown to cancel — secondary action goes straight to Replay.
-      defaultCancelLabel = 'Replay';
-    } else if (isCountdownDisabled) {
-      // When countdown is disabled, show Replay (post-Cancel state)
-      defaultCancelLabel = 'Replay';
-    }
-
-    const cancelButton = new DOM('button', {
-      class: this.prefixCss('cancel-button'),
-    }).html(this.data.cancelLabel || defaultCancelLabel);
-
-    if (isLockedVariant || isCountdownDisabled) {
-      cancelButton.on('click', this.onReplay.bind(this));
-    } else {
-      this.cancelButtonHandler = this.onCancel.bind(this);
-      cancelButton.on('click', this.cancelButtonHandler!);
-      this.cancelButtonElement = cancelButton;
-    }
-
-    const playNowButton = new DOM('button', {
-      class: this.prefixCss('play-now-button'),
-    }).html(this.data.actionLabel || defaultPlayNowLabel);
-
-    playNowButton.on('click', this.onAction.bind(this));
-
-    buttonRow.append(cancelButton);
-    buttonRow.append(playNowButton);
-
-    itemElement.append(buttonRow);
-
-    return itemElement;
-  }
-
-  onCancel(): void {
-    super.onCancel();
-    if (this.nextLabelElement) {
-      this.nextLabelElement.html('Up Next');
-      this.nextLabelElement.removeClass(this.prefixCss('time'));
-    }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
-      this.cancelButtonElement.html('Replay');
-      this.cancelButtonElement.off('click', this.cancelButtonHandler);
-      this.cancelButtonElement.on('click', this.onReplay.bind(this));
-    }
-  }
-
-  onStopCountdown(): void {
-    if (this.nextLabelElement) {
-      this.nextLabelElement.html('Up Next');
-      this.nextLabelElement.removeClass(this.prefixCss('time'));
-    }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
-      this.cancelButtonElement.html('Replay');
-      this.cancelButtonElement.off('click', this.cancelButtonHandler);
-      this.cancelButtonElement.on('click', this.onReplay.bind(this));
-    }
-  }
-}
-
 interface AwardData {
+  /** Header status title (e.g. "Great job! Learning Path Complete!"). */
+  title: string;
+  /** Override label for the primary action button (e.g. "Start Next Path"). */
+  actionLabel?: string;
   award?: string;
   awardTemplate?: string;
   // "Unearned"/locked and "back" faces for the award-reveal flip (Figma:
@@ -995,6 +771,10 @@ interface AwardData {
   minutes: number;
   skills: number;
   cancelLabel?: string;
+  /** Not shown by this layout today (stats take the slot instead) — kept for payload symmetry with UpNextData. */
+  dailyProgress?: RingProgress;
+  /** Not shown by this layout today (stats take the slot instead) — kept for payload symmetry with UpNextData. */
+  weeklyProgress?: RingProgress;
 }
 
 class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
@@ -1015,34 +795,6 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
       this,
     );
 
-    // POC ONLY — remove this whole block once daily/weekly progress is wired through real
-    // IEndScreen data (see .claude/docs/planning/musoraapp-end-screen-progress-rings.md).
-    // Shows nothing but the combined weekly->daily reveal sequence, full-screen, so it's easy to
-    // eyeball end to end.
-    if (PROGRESS_RING_POC_ONLY) {
-      itemElement.css({
-        display: 'flex',
-        'align-items': 'center',
-        'justify-content': 'center',
-        height: '100%',
-        width: '100%',
-        'min-height': '0',
-        'min-width': '0',
-      });
-      const rings = new MusoraEndScreenProgressRings({ weeklyTotalSegments: 4 });
-      itemElement.append(rings.getDomElement());
-      setTimeout(() => {
-        rings.playSequence({
-          weeklyFrom: 3,
-          weeklyTo: 4,
-          dailyFrom: 0,
-          dailyTo: 12 * 60 + 43,
-          dailyGoal: 10 * 60,
-        });
-      }, 400);
-      return itemElement;
-    }
-
     // Top row with title and close button
     const topRow = new DOM('div', {
       class: this.prefixCss('top-row'),
@@ -1056,7 +808,7 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
 
     const topTitle = new DOM('div', {
       class: this.prefixCss('top-title'),
-    }).html('Great job! Learning Path Complete!');
+    }).html(this.data.title);
 
     const closeButton = new DOM('button', {
       class: this.prefixCss('close-button'),
@@ -1181,7 +933,7 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
 
     const playNowButton = new DOM('button', {
       class: this.prefixCss('action-button'),
-    }).html('START NEXT PATH');
+    }).html(this.data.actionLabel || 'Start Next Path');
 
     playNowButton.on('click', this.onAction.bind(this));
 
