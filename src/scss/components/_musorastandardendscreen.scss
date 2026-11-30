@@ -55,8 +55,24 @@
   transform: scaleX(1);
 }
 
-// Phase 4: landing pop, once the front face has fully expanded in.
+// Without this, removing `entering` at landing would fall back to the base `scaleX(0)` and
+// squash the whole face (pop child included) to nothing.
 .#{$prefix}-award-flip-landed .#{$prefix}-award-flip-face-front {
+  transform: scaleX(1);
+}
+
+// Artwork + landing-pop scale live here, not on the front face itself, so the pop's `transform`
+// never collides with the front face's own squash transition mid-animation (see overlap above).
+.#{$prefix}-award-flip-face-pop {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  inset: 0;
+  position: absolute;
+}
+
+// Phase 4: landing pop, starting slightly before the front face has fully expanded in.
+.#{$prefix}-award-flip-landed .#{$prefix}-award-flip-face-pop {
   animation: #{$prefix}-award-flip-landing-pop var(--award-flip-landing-pop-duration, 440ms)
     cubic-bezier(0.5, 0, 0.5, 1) forwards;
 }

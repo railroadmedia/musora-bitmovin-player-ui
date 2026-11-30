@@ -6,6 +6,7 @@ import {
   TEXT_CROSSFADE_SWAP_AT_MS,
 } from './MusoraRingCelebration';
 import { GOLD_DISC_DATA_URI, GOLD_RING_TRACK_DATA_URI } from './ProgressRingAssets';
+import { playChime, playMagicSparkle } from './SoundEffects';
 
 /**
  * Configuration interface for the {@link MusoraWeeklyProgressRing}.
@@ -289,6 +290,9 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
         this.fillCircles[i]?.classList.add(revealedClass);
         // Every day gets the odometer roll, not just the one that completes the goal.
         this.playCountOdometer(dayNumber);
+        // Every segment gets the chime here, including the goal-reaching one — checkGoalReached
+        // below adds only the sparks' magic, or the chime would double up.
+        playChime();
         if (isGoalReachingIncrement) {
           this.checkGoalReached();
         }
@@ -341,6 +345,9 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
     this.goalReached = true;
 
     this.celebration?.play();
+    // The chime already played with this segment's own reveal above — just the sparks' sparkle
+    // here, or it plays twice.
+    playMagicSparkle();
     // Fades the live stroke out, revealing the shared gold-track texture underneath.
     this.trackCircles.forEach(circle => circle.classList.add(this.prefixCss('weekly-ring-track-celebrating')));
     this.fillCircles.forEach(circle => circle.classList.add(this.prefixCss('weekly-ring-fill-celebrating')));

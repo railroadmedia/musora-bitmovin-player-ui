@@ -6,6 +6,7 @@ import {
   TEXT_CROSSFADE_SWAP_AT_MS,
 } from './MusoraRingCelebration';
 import { GOLD_DISC_DATA_URI, GOLD_RING_TRACK_DATA_URI } from './ProgressRingAssets';
+import { playGoalCelebrationChime, playWhooshForSweep } from './SoundEffects';
 
 /**
  * Configuration interface for the {@link MusoraDailyProgressRing}.
@@ -315,6 +316,8 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
       return;
     }
 
+    playWhooshForSweep(this.animationDurationMs);
+
     if (this.animationFrame === null) {
       this.animationFrame = window.requestAnimationFrame(this.renderFrame);
     }
@@ -358,6 +361,10 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
   private applyGoalReachedState(instant: boolean): void {
     this.goalReached = true;
     this.celebration?.play(instant);
+    // Matches the celebration's own `instant` gate — nothing to sync the chime/sparkle against.
+    if (!instant) {
+      playGoalCelebrationChime();
+    }
 
     const instantClass = this.prefixCss('celebration-instant');
     // `.celebration-instant *` (see _musoraringcelebration.scss) also zeroes every descendant's

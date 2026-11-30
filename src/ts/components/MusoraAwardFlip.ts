@@ -2,6 +2,7 @@ import { Component, ComponentConfig } from './Component';
 import { DOM } from '../DOM';
 import { buildCelebrationSparks, IMusoraCelebrationSparksHandles } from './MusoraRingCelebration';
 import { getAwardSparkColors } from './AwardSparkColors';
+import { playGoalCelebrationChime, playWhooshForSweep } from './SoundEffects';
 
 /**
  * Configuration interface for the {@link MusoraAwardFlip}.
@@ -39,13 +40,15 @@ declare const window: {
 // retime the flip; nothing else in this file hardcodes a duration.
 
 // Phase 1: the locked ("unearned") face collapses away.
-export const AWARD_FLIP_UNEARNED_EXIT_MS = 545;
+export const AWARD_FLIP_UNEARNED_EXIT_MS = 400;
 // Phase 2: the "back" face bulges in and back out — a brief peek, not a face that holds.
 export const AWARD_FLIP_BACK_PEEK_MS = 330;
 // Phase 3: the earned ("front") face expands in.
-export const AWARD_FLIP_FRONT_ENTER_MS = 545;
+export const AWARD_FLIP_FRONT_ENTER_MS = 400;
 // Phase 4: pop-scale once the front face has fully landed.
 export const AWARD_FLIP_LANDING_POP_DURATION_MS = 440;
+// Pop-scale starts this long before phase 3 actually finishes, so the two overlap slightly.
+export const AWARD_FLIP_LANDING_POP_OVERLAP_MS = 100;
 
 /**
  * Plays the "locked -> back -> unearned" award-reveal flip (Figma: Custom-Goals-On-The-End-Screens,
@@ -67,6 +70,7 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
   private unearnedFaceElement: HTMLElement | null = null;
   private backFaceElement: HTMLElement | null = null;
   private frontFaceElement: HTMLElement | null = null;
+  private frontFacePopElement: HTMLElement | null = null;
   private rootElement: HTMLElement | null = null;
   private sparks: IMusoraCelebrationSparksHandles | null = null;
   private sequenceTimers: number[] = [];
@@ -104,6 +108,9 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
     const frontFace = new DOM('div', { class: this.prefixCss('award-flip-face') }).addClass(
       this.prefixCss('award-flip-face-front'),
     );
+    // Carries the artwork + landing-pop scale — see SCSS's `award-flip-face-pop` comment for why.
+    const frontFacePop = new DOM('div', { class: this.prefixCss('award-flip-face-pop') });
+    frontFace.append(frontFacePop);
 
     element.append(unearnedFace);
     element.append(backFace);
@@ -112,6 +119,7 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
     this.unearnedFaceElement = unearnedFace.get(0) ?? null;
     this.backFaceElement = backFace.get(0) ?? null;
     this.frontFaceElement = frontFace.get(0) ?? null;
+    this.frontFacePopElement = frontFacePop.get(0) ?? null;
     this.rootElement = element.get(0) ?? null;
 
     return element;
@@ -129,8 +137,8 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
 
     this.flipCapable = !!images.unearned && !!images.back;
 
-    if (this.frontFaceElement) {
-      this.frontFaceElement.style.backgroundImage = `url(${images.front})`;
+    if (this.frontFacePopElement) {
+      this.frontFacePopElement.style.backgroundImage = `url(${images.front})`;
     }
 
     if (!this.flipCapable) {
@@ -182,10 +190,12 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
     // Phase 1: unearned collapses away.
     this.unearnedFaceElement?.classList.add(exitingClass);
 
-    // Phase 2: back bulges in and back out.
+    // Phase 2: back bulges in and back out. Whoosh starts here (edge-on to the viewer), spanning
+    // back-peek through front-enter, not the landing pop (which gets its own chime + sparkle below).
     this.schedule(AWARD_FLIP_UNEARNED_EXIT_MS, () => {
       this.unearnedFaceElement?.classList.remove(visibleClass, exitingClass);
       this.backFaceElement?.classList.add(visibleClass, peekingClass);
+      playWhooshForSweep(AWARD_FLIP_BACK_PEEK_MS + AWARD_FLIP_FRONT_ENTER_MS);
     });
 
     // Phase 3: front expands in.
@@ -194,11 +204,17 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
       this.frontFaceElement?.classList.add(visibleClass, enteringClass);
     });
 
-    // Phase 4: landing pop + spark burst.
-    this.schedule(AWARD_FLIP_UNEARNED_EXIT_MS + AWARD_FLIP_BACK_PEEK_MS + AWARD_FLIP_FRONT_ENTER_MS, () => {
+    // Phase 4: landing pop + spark burst (see AWARD_FLIP_LANDING_POP_OVERLAP_MS for the overlap).
+    const landingPopDelayMs =
+      AWARD_FLIP_UNEARNED_EXIT_MS +
+      AWARD_FLIP_BACK_PEEK_MS +
+      AWARD_FLIP_FRONT_ENTER_MS -
+      AWARD_FLIP_LANDING_POP_OVERLAP_MS;
+    this.schedule(landingPopDelayMs, () => {
       this.frontFaceElement?.classList.remove(enteringClass);
       this.rootElement?.classList.add(landedClass);
       this.sparks?.play();
+      playGoalCelebrationChime();
     });
   }
 
