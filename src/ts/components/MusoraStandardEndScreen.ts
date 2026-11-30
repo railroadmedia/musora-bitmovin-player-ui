@@ -7,6 +7,7 @@ import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
 import { MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
+import { setAnimationSoundsEnabled } from './SoundEffects';
 
 /**
  * Overlays the player and displays recommended videos for Musora standard end screen.
@@ -336,6 +337,11 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         } else {
           this.getDomElement().removeClass(this.prefixCss('landscape'));
         }
+      });
+
+      // RN settings toggle for the ring/award animations' sound effects (whoosh/chime/sparkle).
+      window.bitmovin.customMessageHandler.on('setAnimationSoundsEnabled', (data?: string) => {
+        setAnimationSoundsEnabled(data ? JSON.parse(data) : true);
       });
     }
   }

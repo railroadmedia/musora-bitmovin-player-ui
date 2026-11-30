@@ -20,6 +20,14 @@ export const WHOOSH_VOLUME = 0.5;
 export const CHIME_VOLUME = 0.6;
 export const MAGIC_SPARKLE_VOLUME = 0.15;
 
+// Toggled from the MusoraApp side — see the `setAnimationSoundsEnabled` message handler in
+// MusoraStandardEndScreen.ts. Defaults on; RN sends the real user setting once mounted.
+let animationSoundsEnabled = true;
+
+export function setAnimationSoundsEnabled(enabled: boolean): void {
+  animationSoundsEnabled = enabled;
+}
+
 let audioContext: AudioContext | null = null;
 const bufferCache = new Map<string, Promise<AudioBuffer>>();
 
@@ -64,6 +72,9 @@ function perceivedVolumeToGain(volume: number): number {
 // `stopAfterMs`, when given, hard-stops playback at that point even if the (rate-adjusted) clip
 // is still going — e.g. a whoosh tightened to a window much shorter than its own natural length.
 function play(dataUri: string, playbackRate = 1, volume = 1, stopAfterMs?: number): void {
+  if (!animationSoundsEnabled) {
+    return;
+  }
   const context = getAudioContext();
   if (!context) {
     return;
