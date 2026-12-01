@@ -31,7 +31,9 @@ const GRADIENT_THRESHOLD = 0.95;
 
 // A full 0 -> 1 ratio sweep takes this long; other from/to spans scale proportionally, so the fill
 // always moves at the same constant angular speed regardless of the actual minutes-practiced jump.
-const FULL_LOOP_DURATION_MS = 1000;
+// Exported so callers (MusoraEndScreenProgressRings) can compute how long a given animateProgress
+// call will take without duplicating this constant.
+export const DAILY_RING_FULL_LOOP_DURATION_MS = 1000;
 
 // Base accelerate/decelerate curve. Sine (not cubic) for a visibly slower top speed.
 function easeInOutSine(x: number): number {
@@ -306,7 +308,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.displayedRatio = startRatio;
     this.animationStartRatio = startRatio;
     this.animationStartTime = Date.now();
-    this.animationDurationMs = Math.abs(this.targetRatio - startRatio) * FULL_LOOP_DURATION_MS;
+    this.animationDurationMs = Math.abs(this.targetRatio - startRatio) * DAILY_RING_FULL_LOOP_DURATION_MS;
     this.setRatioProperty(this.displayedRatio);
     this.setTimeText(this.displayedRatio);
 

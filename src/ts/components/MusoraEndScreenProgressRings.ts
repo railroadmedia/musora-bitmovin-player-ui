@@ -1,6 +1,6 @@
 import { Component, ComponentConfig } from './Component';
 import { DOM } from '../DOM';
-import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
+import { DAILY_RING_FULL_LOOP_DURATION_MS, MusoraDailyProgressRing } from './MusoraDailyProgressRing';
 import { MusoraWeeklyProgressRing } from './MusoraWeeklyProgressRing';
 
 /**
@@ -51,6 +51,9 @@ export const SEQUENCE_WEEKLY_POST_HOLD_MS = 1000;
 // Step 4: total card-flip duration — split evenly into "weekly collapses away" (ease-in) then
 // "daily expands in" (ease-out) halves, matching Figma's authored flip.
 export const SEQUENCE_FLIP_DURATION_MS = 300;
+// Step 5: hold after the daily fill finishes, before `onSettled` fires — lets the goal-reached
+// celebration visibly register before anything else moves.
+export const SEQUENCE_DAILY_POST_HOLD_MS = 800;
 
 /**
  * Plays the full "Custom Goals" end-screen reveal: shows the weekly ring's current progress,
@@ -123,19 +126,24 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
   }
 
   /**
-   * Plays the step 1-5 sequence described on {@link MusoraEndScreenProgressRings}. Safe to call
-   * again (e.g. for the next lesson's end screen) — any in-flight sequence is cancelled first and
-   * both rings are re-primed from the new `*From` baselines.
+   * Step 1 baseline only: lands both rings on their pre-lesson values instantly, so they're
+   * correct from the very first frame rather than waiting on {@link playSequence}. Idempotent.
    */
-  playSequence(values: IMusoraEndScreenProgressRingsSequence): void {
-    this.clearSequenceTimers();
+  primeBaseline(values: IMusoraEndScreenProgressRingsSequence): void {
     this.resetFlipState();
-
-    // Step 1 baseline: land both rings on their pre-lesson values with no reveal animation, so
-    // the weekly ring is what's showing (and the daily ring is already primed, though hidden)
-    // the instant this plays.
     this.weeklyRing.setFilledSegmentsInstant(values.weeklyFrom);
     this.dailyRing.animateProgress(values.dailyFrom, values.dailyFrom, values.dailyGoal);
+  }
+
+  /**
+   * Plays the step 1-5 sequence described on {@link MusoraEndScreenProgressRings}. Safe to call
+   * again — any in-flight sequence is cancelled and both rings re-primed from the new baselines.
+   *
+   * @param onSettled Fired once the daily ring has "landed" — safe to transition it elsewhere.
+   */
+  playSequence(values: IMusoraEndScreenProgressRingsSequence, onSettled?: () => void): void {
+    this.clearSequenceTimers();
+    this.primeBaseline(values);
 
     // Step 2: after the initial hold, animate the weekly ring to its new value.
     this.schedule(SEQUENCE_WEEKLY_INITIAL_HOLD_MS, () => {
@@ -150,11 +158,21 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
 
     // Step 5: midway through the flip, swap which face is showing and immediately start the
     // daily ring's own fill animation — it plays concurrently with the flip-in half, not after it.
-    this.schedule(flipStartMs + SEQUENCE_FLIP_DURATION_MS / 2, () => {
+    const dailyFillStartMs = flipStartMs + SEQUENCE_FLIP_DURATION_MS / 2;
+    this.schedule(dailyFillStartMs, () => {
       this.weeklyFaceElement?.classList.add(this.prefixCss('rings-flip-face-hidden'));
       this.dailyFaceElement?.classList.add(this.prefixCss('rings-flip-face-flipping-in'));
       this.dailyRing.animateProgress(values.dailyFrom, values.dailyTo, values.dailyGoal);
     });
+
+    if (onSettled) {
+      const dailyFillDurationMs =
+        values.dailyGoal > 0
+          ? Math.abs(values.dailyTo / values.dailyGoal - values.dailyFrom / values.dailyGoal) *
+            DAILY_RING_FULL_LOOP_DURATION_MS
+          : 0;
+      this.schedule(dailyFillStartMs + dailyFillDurationMs + SEQUENCE_DAILY_POST_HOLD_MS, onSettled);
+    }
   }
 
   private resetFlipState(): void {

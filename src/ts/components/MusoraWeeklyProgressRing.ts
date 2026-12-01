@@ -298,6 +298,8 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
       const isGoalReachingIncrement = clamped === this.totalSegments && i === clamped - 1;
       const timer = window.setTimeout(() => {
         this.fillCircles[i]?.classList.add(revealedClass);
+        // Lift any instant-priming suppression — this live reveal is the one path meant to play it.
+        this.fillCircles[i]?.classList.remove(this.prefixCss('weekly-ring-fill-instant'));
         // Every day gets the odometer roll, not just the one that completes the goal.
         this.playCountOdometer(dayNumber);
         // Every segment gets the chime here, including the goal-reaching one — checkGoalReached
@@ -316,7 +318,9 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
   reset(): void {
     this.clearRevealTimers();
     this.resetCelebrationState();
-    this.fillCircles.forEach(el => el.classList.remove(this.prefixCss('weekly-ring-fill-revealed')));
+    this.fillCircles.forEach(el => {
+      el.classList.remove(this.prefixCss('weekly-ring-fill-revealed'), this.prefixCss('weekly-ring-fill-instant'));
+    });
     this.filledSegments = 0;
     this.setDayCountText(0);
   }
@@ -340,8 +344,14 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
       this.resetCelebrationState();
     }
     const revealedClass = this.prefixCss('weekly-ring-fill-revealed');
+    const instantClass = this.prefixCss('weekly-ring-fill-instant');
+    // Left on permanently, not added-then-removed here — toggling it off within the same call
+    // would restart the CSS animation instead of suppressing it. Only the live-reveal timer above
+    // strips it, per segment, when that segment is actually meant to animate.
     this.fillCircles.forEach((el, index) => {
-      el.classList.toggle(revealedClass, index < clamped);
+      const filled = index < clamped;
+      el.classList.toggle(revealedClass, filled);
+      el.classList.toggle(instantClass, filled);
     });
     this.setDayCountText(clamped);
     this.filledSegments = clamped;

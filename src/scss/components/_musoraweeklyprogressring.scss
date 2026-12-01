@@ -53,6 +53,16 @@ $musora-practice-gold: #ffae00;
     &.#{$prefix}-weekly-ring-fill-revealed {
       animation: #{$prefix}-weekly-ring-day-confirm 0.3s ease-in-out forwards;
       stroke: $musora-practice-gold;
+      // Static, not just the animation's `forwards`-held end state — so an instant-primed segment
+      // (-instant skips the animation) still shows this glow, instead of it flashing off.
+      filter: drop-shadow(0 0 3px rgba(255, 174, 0, 0.5));
+    }
+
+    // Wins over -revealed (source order, equal specificity) — suppresses the stroke
+    // transition/pop for an already-earned baseline segment; the glow above still applies.
+    &.#{$prefix}-weekly-ring-fill-instant {
+      animation: none !important;
+      transition: none !important;
     }
 
     // Defined after -revealed so it wins when both classes are present.

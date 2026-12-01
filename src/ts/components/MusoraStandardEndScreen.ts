@@ -6,8 +6,7 @@ import { HugeReplayButton } from './buttons/HugeReplayButton';
 import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
-import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
-import { MusoraWeeklyProgressRing } from './MusoraWeeklyProgressRing';
+import { IMusoraEndScreenProgressRingsSequence, MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
 import { setAnimationSoundsEnabled } from './SoundEffects';
 
 /**
@@ -16,9 +15,29 @@ import { setAnimationSoundsEnabled } from './SoundEffects';
  * @category Containers
  */
 
-// The up-next ring-or-award slot only ever shows its settled, already-scaled-down state (136 * the
-// 0.72 post-animation scale keyframe — Figma: Custom-Goals-On-The-End-Screens, "Daily Goal").
+// Settled, post-animation ring/award size (136 * the 0.72 scale keyframe — Figma:
+// Custom-Goals-On-The-End-Screens, "Daily Goal"). Progress rings settle here via `playRingIntro`.
 const UP_NEXT_RING_SLOT_SIZE = 98;
+
+// Figma's authored, pre-animation ring size (136 * 0.72 = 98, UP_NEXT_RING_SLOT_SIZE above).
+const RING_INTRO_SIZE = 136;
+
+// Mirrors MusoraAwardEndScreenItem's own award-flip delay below — lets the entry transition settle
+// first.
+const RING_INTRO_START_DELAY_MS = 400;
+
+// Duration of the ring's scale+translate settle and the simultaneous content fade-in. Figma's
+// motion data didn't capture this leg's easing, so it reuses the flip's.
+const RING_INTRO_SETTLE_DURATION_MS = 480;
+
+// Gap between the header row and the ring reveal (Figma node 10039:22494: header bottom y=40,
+// content top y=64). Matches the $musora-space-24 token.
+const RING_INTRO_TOP_GAP_PX = 24;
+
+// Fallback for a caller setting only one of dailyProgress/weeklyProgress (MusoraApp always sends
+// both). All-zero, not a fabricated goal — absent progress means nothing to show.
+const FALLBACK_RING_PROGRESS: RingProgress = { from: 0, to: 0, goal: 0 };
+const FALLBACK_WEEKLY_TOTAL_SEGMENTS = 0;
 
 declare const window: {
   bitmovin?: {
@@ -417,9 +436,9 @@ interface UpNextData {
   actionLabel?: string;
   /** Override label for the secondary/cancel button. */
   cancelLabel?: string;
-  /** Daily practice-seconds ring, shown (settled, not yet animated) in place of the award art when no `award` is set. */
+  /** Daily practice-seconds ring. Combined with `weeklyProgress` into a reveal sequence (see `playRingIntro`) in place of the award art when no `award` is set. */
   dailyProgress?: RingProgress;
-  /** Weekly practice-days ring, shown (settled, not yet animated) when `dailyProgress` isn't set. */
+  /** Weekly practice-days ring. See `dailyProgress`. */
   weeklyProgress?: RingProgress;
   /** When set, shows the award art instead of either progress ring (e.g. a path-complete award earned mid up-next flow). */
   award?: Pick<AwardData, 'award' | 'awardTemplate' | 'awardTemplateUnearned' | 'awardBack' | 'awardBackTemplate'>;
@@ -489,12 +508,12 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
 
       const contentRow = new DOM('div', { class: this.prefixCss('content-row') });
 
-      // Ring-or-award slot: award art takes priority when present, else whichever progress ring
-      // was sent. Rendered already-settled (from === to) — animating the reveal is a later pass.
-      // Sized at 98px (136 * the 0.72 post-animation scale — Figma: Custom-Goals-On-The-End-Screens,
-      // "Daily Goal" scale keyframe) since this slot only ever shows the ring in its settled,
-      // already-scaled-down state, never the larger pre-animation size.
+      // Ring-or-award slot: award art takes priority, else whichever progress ring was sent.
+      // Always sized at UP_NEXT_RING_SLOT_SIZE, the settled post-animation size.
       const ringSlot = new DOM('div', { class: this.prefixCss('up-next-ring-slot') });
+      // Progress-ring case: left empty here, just reserving layout space — playRingIntro renders
+      // the ring as a separate overlay and settles it into this slot once it lands.
+      const playsRingIntro = !this.data.award && !!(this.data.dailyProgress || this.data.weeklyProgress);
       if (this.data.award) {
         const awardFlip = new MusoraAwardFlip({ size: UP_NEXT_RING_SLOT_SIZE });
         awardFlip.setAward({
@@ -503,18 +522,11 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
           back: this.data.award.awardBack || this.data.award.awardBackTemplate,
         });
         ringSlot.append(awardFlip.getDomElement());
-      } else if (this.data.dailyProgress) {
-        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
-        ringSlot.append(dailyRing.getDomElement());
-        dailyRing.animateProgress(this.data.dailyProgress.to, this.data.dailyProgress.to, this.data.dailyProgress.goal);
-      } else if (this.data.weeklyProgress) {
-        const weeklyRing = new MusoraWeeklyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
-        ringSlot.append(weeklyRing.getDomElement());
-        weeklyRing.setFilledSegmentsInstant(this.data.weeklyProgress.to);
       }
       contentRow.append(ringSlot);
 
-      contentRow.append(new DOM('div', { class: this.prefixCss('divider') }));
+      const divider = new DOM('div', { class: this.prefixCss('divider') });
+      contentRow.append(divider);
 
       const nextLessonColumn = new DOM('div', { class: this.prefixCss('next-lesson-column') });
 
@@ -561,6 +573,12 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       buttonRow.append(cancelButton);
       buttonRow.append(playNowButton);
       itemElement.append(buttonRow);
+
+      if (playsRingIntro) {
+        // Header title stays visible throughout; only these three fade in once the ring settles
+        // (Figma only captured the button row's own fade-in point — the rest matches it).
+        this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow]);
+      }
 
       return itemElement;
     }
@@ -749,6 +767,62 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       this.cancelButtonElement.off('click', this.cancelButtonHandler);
       this.cancelButtonElement.on('click', this.onReplay.bind(this));
     }
+  }
+
+  /**
+   * Plays the ring's centered/full-size reveal, then scales + translates it into `ringSlot`'s
+   * settled position while `revealTargets` fade in. Settle position and top-gap are both measured
+   * live (not replicated from Figma's px) since this layout is responsive.
+   */
+  private playRingIntro(itemElement: DOM, topRow: DOM, ringSlot: DOM, revealTargets: DOM[]): void {
+    revealTargets.forEach(target => target.addClass(this.prefixCss('pre-reveal')));
+
+    const weeklyProgress = this.data.weeklyProgress ?? FALLBACK_RING_PROGRESS;
+    const dailyProgress = this.data.dailyProgress ?? FALLBACK_RING_PROGRESS;
+    const sequence: IMusoraEndScreenProgressRingsSequence = {
+      weeklyFrom: weeklyProgress.from,
+      weeklyTo: weeklyProgress.to,
+      dailyFrom: dailyProgress.from,
+      dailyTo: dailyProgress.to,
+      dailyGoal: dailyProgress.goal,
+    };
+
+    const stage = new DOM('div', { class: this.prefixCss('ring-intro-stage') });
+    const inner = new DOM('div', { class: this.prefixCss('ring-intro-inner') });
+    const rings = new MusoraEndScreenProgressRings({
+      size: RING_INTRO_SIZE,
+      weeklyTotalSegments: this.data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+    });
+    // getDomElement() must run first — it lazily builds the rings' own DOM, which primeBaseline()
+    // operates on directly; calling it before would be a silent no-op (0 -> baseline flash).
+    inner.append(rings.getDomElement());
+    rings.primeBaseline(sequence);
+    stage.append(inner);
+    itemElement.append(stage);
+
+    // One frame later, not synchronously: itemElement is still detached here (toDomElement, this
+    // method's caller, hasn't returned yet), so rects would read all-zero.
+    requestAnimationFrame(() => {
+      const itemRect = itemElement.get(0)!.getBoundingClientRect();
+      const topRowRect = topRow.get(0)!.getBoundingClientRect();
+      stage.css({ top: `${topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX}px` });
+    });
+
+    setTimeout(() => {
+      rings.playSequence(sequence, () => {
+        const introRect = inner.get(0)!.getBoundingClientRect();
+        const slotRect = ringSlot.get(0)!.getBoundingClientRect();
+        const scale = slotRect.width / introRect.width;
+        const dx = slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2);
+        const dy = slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2);
+
+        inner.get(0)!.style.setProperty('--ring-intro-settle-transform', `translate(${dx}px, ${dy}px) scale(${scale})`);
+        inner.get(0)!.style.setProperty('--ring-intro-settle-duration', `${RING_INTRO_SETTLE_DURATION_MS}ms`);
+        stage.addClass(this.prefixCss('ring-intro-settling'));
+
+        revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
+      });
+    }, RING_INTRO_START_DELAY_MS);
   }
 }
 
