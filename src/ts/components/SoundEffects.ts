@@ -42,6 +42,24 @@ function getAudioContext(): AudioContext | null {
   return audioContext;
 }
 
+// iOS WebKit only honors AudioContext.resume() inside the same call stack as a real user
+// gesture — confirmed suspended on-device even after a setTimeout-deferred play() call tried to
+// resume it. Resuming once, synchronously, on the page's first tap keeps the context usable for
+// every later async play() call this session.
+let unlockListenerAttached = false;
+function unlockAudioContextOnFirstGesture(): void {
+  if (unlockListenerAttached) {
+    return;
+  }
+  unlockListenerAttached = true;
+  const unlock = (): void => {
+    void getAudioContext()?.resume();
+  };
+  document.addEventListener('touchend', unlock, { once: true });
+  document.addEventListener('mousedown', unlock, { once: true });
+}
+unlockAudioContextOnFirstGesture();
+
 function dataUriToArrayBuffer(dataUri: string): ArrayBuffer {
   const base64 = dataUri.slice(dataUri.indexOf(',') + 1);
   const binary = window.atob(base64);
