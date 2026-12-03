@@ -7,6 +7,7 @@ import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
 import { IMusoraEndScreenProgressRingsSequence, MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
+import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
 import { setAnimationSoundsEnabled } from './SoundEffects';
 
 /**
@@ -441,13 +442,22 @@ interface UpNextData {
   /** Weekly practice-days ring. See `dailyProgress`. */
   weeklyProgress?: RingProgress;
   /** When set, shows the award art instead of either progress ring (e.g. a path-complete award earned mid up-next flow). */
-  award?: Pick<AwardData, 'award' | 'awardTemplate' | 'awardTemplateUnearned' | 'awardBack' | 'awardBackTemplate'>;
+  award?: Pick<
+    AwardData,
+    'award' | 'awardTemplate' | 'awardTemplateUnearned' | 'awardBack' | 'awardBackTemplate' | 'awardLogo' | 'awardBrand'
+  > & {
+    /** The caller already showed this award's reveal on a prior screen — skip its flip/exit-celebration here. */
+    alreadyEarned?: boolean;
+  };
   /**
    * The next lesson's own name, shown on the small content card (Figma: Custom-Goals-On-The-End-Screens).
    * Distinct from the base `title`, which is the header's status line (e.g. "Lesson complete! Two more to go.").
    * Only used by the "standard" (no `variant`) layout — other variants keep showing `title`/`subtitle` on the card.
    */
   lessonTitle?: string;
+  /** Overrides the small label shown in place of "Up Next" when `disableCountdown` is set (e.g.
+   * "Keep it going" for a My Path session-complete screen). Standard variant only. */
+  upNextLabel?: string;
 }
 
 class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
@@ -509,20 +519,10 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       const contentRow = new DOM('div', { class: this.prefixCss('content-row') });
 
       // Ring-or-award slot: award art takes priority, else whichever progress ring was sent.
-      // Always sized at UP_NEXT_RING_SLOT_SIZE, the settled post-animation size.
+      // Always sized at UP_NEXT_RING_SLOT_SIZE, the settled post-animation size. Left empty here,
+      // just reserving layout space — playRingIntro below renders into it directly (static or via
+      // the full-screen overlay sequence), per the end-screen-animation-variants exclusion rules.
       const ringSlot = new DOM('div', { class: this.prefixCss('up-next-ring-slot') });
-      // Progress-ring case: left empty here, just reserving layout space — playRingIntro renders
-      // the ring as a separate overlay and settles it into this slot once it lands.
-      const playsRingIntro = !this.data.award && !!(this.data.dailyProgress || this.data.weeklyProgress);
-      if (this.data.award) {
-        const awardFlip = new MusoraAwardFlip({ size: UP_NEXT_RING_SLOT_SIZE });
-        awardFlip.setAward({
-          front: this.data.award.award || this.data.award.awardTemplate || '',
-          unearned: this.data.award.awardTemplateUnearned,
-          back: this.data.award.awardBack || this.data.award.awardBackTemplate,
-        });
-        ringSlot.append(awardFlip.getDomElement());
-      }
       contentRow.append(ringSlot);
 
       const divider = new DOM('div', { class: this.prefixCss('divider') });
@@ -532,7 +532,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
 
       const upNextText = new DOM('div', { class: this.prefixCss('up-next-text') });
       if (this.data.disableCountdown) {
-        upNextText.html('Up Next');
+        upNextText.html(this.data.upNextLabel || 'Up Next');
       } else {
         upNextText.html('Starting in ');
         const timer = new DOM('span', { class: this.prefixCss('timer') }).html(this.countdownValue.toString());
@@ -574,11 +574,10 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       buttonRow.append(playNowButton);
       itemElement.append(buttonRow);
 
-      if (playsRingIntro) {
-        // Header title stays visible throughout; only these three fade in once the ring settles
-        // (Figma only captured the button row's own fade-in point — the rest matches it).
-        this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow]);
-      }
+      // Header title stays visible throughout; only these three fade in if/when a full-screen
+      // reveal plays (Figma only captured the button row's own fade-in point — the rest matches
+      // it). playRingIntro no-ops (leaves ringSlot empty) if there's truly nothing to show.
+      this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow]);
 
       return itemElement;
     }
@@ -769,13 +768,57 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     }
   }
 
+  /** Builds a {@link MusoraAwardFlip} for `award`, landing flip-capable (locked face, ready for
+   * `playFlip`) or directly on the earned face (`staticEarned`) when it won't be flipped. */
+  private buildAwardFlip(
+    size: number,
+    award: NonNullable<UpNextData['award']>,
+    staticEarned: boolean,
+  ): MusoraAwardFlip {
+    const awardFlip = new MusoraAwardFlip({ size });
+    // Template art (awardTemplate) is a blank badge shape needing the brand logo drawn on top —
+    // a final pre-composed `award` image already has its own logo baked in. See the matching
+    // comment on MusoraAwardEndScreenItem's own setAward() call.
+    const logo = !award.award ? award.awardLogo : undefined;
+    awardFlip.setAward(
+      staticEarned
+        ? { front: award.award || award.awardTemplate || '', logo, brand: award.awardBrand }
+        : {
+            front: award.award || award.awardTemplate || '',
+            unearned: award.awardTemplateUnearned,
+            back: award.awardBack || award.awardBackTemplate,
+            logo,
+            brand: award.awardBrand,
+          },
+    );
+    return awardFlip;
+  }
+
   /**
-   * Plays the ring's centered/full-size reveal, then scales + translates it into `ringSlot`'s
-   * settled position while `revealTargets` fade in. Settle position and top-gap are both measured
-   * live (not replicated from Figma's px) since this layout is responsive.
+   * Orchestrates the end screen's weekly/daily-ring + award reveal, per the end-screen-animation
+   * sequence (Weekly -> Daily -> Award -> fade to full end screen) and its data-driven exclusion
+   * rules:
+   * - Weekly is excluded if its goal was already met, or it didn't change this lesson (already
+   *   incremented earlier today).
+   * - Daily is excluded if its goal was already met, or (its increase wouldn't reach goal AND
+   *   weekly was excluded).
+   * - Award is excluded if none was passed, or it was already shown/earned on a prior screen.
+   * - If an award was passed, it (not the daily ring) is what the slot settles on.
+   * - If every leg above is excluded: skip the full-screen overlay/fade-in entirely and land
+   *   straight in the slot — the daily ring still plays its own small fill there if there's no
+   *   award; an already-shown award just renders statically.
+   *
+   * When something does play, it's staged as a centered/full-size overlay, then scaled +
+   * translated into `ringSlot`'s settled position while `revealTargets` fade in. Settle position
+   * and top-gap are both measured live (not replicated from Figma's px) since this layout is
+   * responsive.
    */
   private playRingIntro(itemElement: DOM, topRow: DOM, ringSlot: DOM, revealTargets: DOM[]): void {
-    revealTargets.forEach(target => target.addClass(this.prefixCss('pre-reveal')));
+    const award = this.data.award;
+    if (!award && !this.data.dailyProgress && !this.data.weeklyProgress) {
+      // Progress genuinely absent (not just unchanged) and no award: nothing to show at all.
+      return;
+    }
 
     const weeklyProgress = this.data.weeklyProgress ?? FALLBACK_RING_PROGRESS;
     const dailyProgress = this.data.dailyProgress ?? FALLBACK_RING_PROGRESS;
@@ -787,16 +830,63 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       dailyGoal: dailyProgress.goal,
     };
 
+    const includeWeekly = weeklyProgress.from < weeklyProgress.goal && weeklyProgress.from !== weeklyProgress.to;
+    const includeDaily =
+      dailyProgress.from < dailyProgress.goal && !(dailyProgress.to < dailyProgress.goal && !includeWeekly);
+    const includeAward = !!award && !award.alreadyEarned;
+
+    if (!includeWeekly && !includeDaily && !includeAward) {
+      // Nothing earns a full-screen reveal — land directly in the slot, no overlay/fade-in.
+      if (award) {
+        ringSlot.append(this.buildAwardFlip(UP_NEXT_RING_SLOT_SIZE, award, true).getDomElement());
+      } else {
+        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
+        ringSlot.append(dailyRing.getDomElement());
+        dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal);
+      }
+      return;
+    }
+
+    revealTargets.forEach(target => target.addClass(this.prefixCss('pre-reveal')));
+
     const stage = new DOM('div', { class: this.prefixCss('ring-intro-stage') });
     const inner = new DOM('div', { class: this.prefixCss('ring-intro-inner') });
-    const rings = new MusoraEndScreenProgressRings({
-      size: RING_INTRO_SIZE,
-      weeklyTotalSegments: this.data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
-    });
-    // getDomElement() must run first — it lazily builds the rings' own DOM, which primeBaseline()
-    // operates on directly; calling it before would be a silent no-op (0 -> baseline flash).
-    inner.append(rings.getDomElement());
-    rings.primeBaseline(sequence);
+
+    const showRings = includeWeekly || includeDaily;
+    const rings = showRings
+      ? new MusoraEndScreenProgressRings({
+          size: RING_INTRO_SIZE,
+          weeklyTotalSegments: this.data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+        })
+      : undefined;
+    // staticEarned here (not includeAward) because this is only ever the final-settle visual for
+    // an already-excluded (alreadyEarned) award riding along after an included weekly/daily leg —
+    // a genuinely new award plays its own flip below instead of landing statically.
+    const awardFlip = award ? this.buildAwardFlip(RING_INTRO_SIZE, award, !includeAward) : undefined;
+
+    let ringFace: DOM | undefined;
+    let awardFace: DOM | undefined;
+    if (rings && awardFlip) {
+      // Both legs play in sequence — cross-fade between the ring face and the award face (Figma
+      // doesn't define a transition for this combination, unlike the rings' own flip).
+      ringFace = new DOM('div', { class: this.prefixCss('ring-award-flip-face') }).addClass(
+        this.prefixCss('ring-award-flip-face-visible'),
+      );
+      awardFace = new DOM('div', { class: this.prefixCss('ring-award-flip-face') });
+      ringFace.append(rings.getDomElement());
+      awardFace.append(awardFlip.getDomElement());
+      inner.append(ringFace);
+      inner.append(awardFace);
+    } else if (rings) {
+      // getDomElement() must run first — it lazily builds the rings' own DOM, which
+      // primeBaseline() operates on directly; calling it before would be a silent no-op (0 ->
+      // baseline flash).
+      inner.append(rings.getDomElement());
+    } else if (awardFlip) {
+      inner.append(awardFlip.getDomElement());
+    }
+
+    rings?.primeBaseline(sequence);
     stage.append(inner);
     itemElement.append(stage);
 
@@ -808,20 +898,49 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       stage.css({ top: `${topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX}px` });
     });
 
+    const settle = (): void => {
+      const introRect = inner.get(0)!.getBoundingClientRect();
+      const slotRect = ringSlot.get(0)!.getBoundingClientRect();
+      const scale = slotRect.width / introRect.width;
+      const dx = slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2);
+      const dy = slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2);
+
+      inner.get(0)!.style.setProperty('--ring-intro-settle-transform', `translate(${dx}px, ${dy}px) scale(${scale})`);
+      inner.get(0)!.style.setProperty('--ring-intro-settle-duration', `${RING_INTRO_SETTLE_DURATION_MS}ms`);
+      stage.addClass(this.prefixCss('ring-intro-settling'));
+
+      revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
+    };
+
+    const playAwardThenSettle = (): void => {
+      if (!awardFlip) {
+        settle();
+        return;
+      }
+      if (ringFace && awardFace) {
+        ringFace.removeClass(this.prefixCss('ring-award-flip-face-visible'));
+        awardFace.addClass(this.prefixCss('ring-award-flip-face-visible'));
+      }
+      if (includeAward) {
+        awardFlip.playFlip(settle);
+      } else {
+        // Award was passed but already earned — ride along statically, no flip/celebration.
+        settle();
+      }
+    };
+
     setTimeout(() => {
-      rings.playSequence(sequence, () => {
-        const introRect = inner.get(0)!.getBoundingClientRect();
-        const slotRect = ringSlot.get(0)!.getBoundingClientRect();
-        const scale = slotRect.width / introRect.width;
-        const dx = slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2);
-        const dy = slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2);
-
-        inner.get(0)!.style.setProperty('--ring-intro-settle-transform', `translate(${dx}px, ${dy}px) scale(${scale})`);
-        inner.get(0)!.style.setProperty('--ring-intro-settle-duration', `${RING_INTRO_SETTLE_DURATION_MS}ms`);
-        stage.addClass(this.prefixCss('ring-intro-settling'));
-
-        revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
-      });
+      if (rings) {
+        rings.playSequence(sequence, { includeWeekly, includeDaily }, () => {
+          if (awardFlip) {
+            playAwardThenSettle();
+          } else {
+            settle();
+          }
+        });
+      } else {
+        playAwardThenSettle();
+      }
     }, RING_INTRO_START_DELAY_MS);
   }
 }
@@ -911,6 +1030,10 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
         front: awardImage,
         unearned: this.data.awardTemplateUnearned,
         back: this.data.awardBack || this.data.awardBackTemplate,
+        // Template art (awardTemplate) is a blank badge shape — the brand logo must be drawn on
+        // top of it. A final pre-composed `award` image already has its own logo baked in, so
+        // skip the overlay there (matches the pre-animation static render's own condition).
+        logo: !this.data.award ? this.data.awardLogo : undefined,
         brand: this.data.awardBrand,
       });
       contentRow.append(awardFlip.getDomElement());

@@ -19,14 +19,20 @@
 }
 
 .#{$prefix}-award-flip-face {
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
   inset: 0;
   opacity: 0;
   position: absolute;
   transform: scaleX(0);
   transform-origin: 50% 50%;
+}
+
+// Real <img>, not a CSS background-image — this WebView doesn't reliably rasterize a remote SVG
+// referenced that way.
+.#{$prefix}-award-flip-face-img {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
 }
 
 .#{$prefix}-award-flip-face-unearned {
@@ -35,6 +41,9 @@
 
 .#{$prefix}-award-flip-face-visible {
   opacity: 1;
+  // Unsquashes whichever face is shown — needed for a static (never-flipped) setAward() landing
+  // directly on the front face, which only `.award-flip-landed .award-flip-face-front` covered before.
+  transform: scaleX(1);
 }
 
 // Phase 1: locked face collapses away.
@@ -64,9 +73,6 @@
 // Artwork + landing-pop scale live here, not on the front face itself, so the pop's `transform`
 // never collides with the front face's own squash transition mid-animation (see overlap above).
 .#{$prefix}-award-flip-face-pop {
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
   inset: 0;
   position: absolute;
 }
@@ -75,6 +81,31 @@
 .#{$prefix}-award-flip-landed .#{$prefix}-award-flip-face-pop {
   animation: #{$prefix}-award-flip-landing-pop var(--award-flip-landing-pop-duration, 440ms)
     cubic-bezier(0.5, 0, 0.5, 1) forwards;
+}
+
+// Brand-logo overlay drawn on top of blank template art — mirrors AwardImage.tsx's template+logo
+// compositing. Distinct from the legacy `.award-logo` fallback used only with no template art.
+.#{$prefix}-award-flip-logo {
+  inset: 0;
+  margin: auto;
+  object-fit: contain;
+  position: absolute;
+  width: 60%;
+}
+
+.#{$prefix}-award-flip-logo-hidden {
+  display: none;
+}
+
+// Unearned face's logo: a flat `#363636` silhouette (AwardImage.tsx's locked treatment) via
+// `filter`, since this WebView can't mask/tint a remote SVG — invert(21%) ≈ 0x36 from black.
+.#{$prefix}-award-flip-logo-unearned {
+  filter: brightness(0) invert(21%);
+}
+
+.#{$prefix}-award-flip-logo-singeo {
+  bottom: 15%;
+  width: 55%;
 }
 
 @keyframes #{$prefix}-award-flip-back-peek {
@@ -214,13 +245,33 @@
       }
 
       .#{$prefix}-ring-intro-inner {
+        position: relative;
         transition: transform var(--ring-intro-settle-duration, 480ms) cubic-bezier(0.5, 0, 0.5, 1);
+
+        // Matches the rings' own RING_INTRO_SIZE when an award plays in this full-size stage
+        // instead of (or after) the rings — keeps both consistently sized/centered.
+        .#{$prefix}-award {
+          height: 136px;
+        }
       }
 
       // Transform set inline via `--ring-intro-settle-transform` once the ring lands — measured
       // live (see `playRingIntro`), not a fixed px offset, since this layout is responsive.
       .#{$prefix}-ring-intro-settling .#{$prefix}-ring-intro-inner {
         transform: var(--ring-intro-settle-transform, none);
+      }
+
+      // Cross-fade between the rings face and the award face when both play in sequence (Figma
+      // doesn't define a transition for this combination, unlike the rings' own scaleX flip).
+      .#{$prefix}-ring-award-flip-face {
+        inset: 0;
+        opacity: 0;
+        position: absolute;
+        transition: opacity 300ms ease;
+      }
+
+      .#{$prefix}-ring-award-flip-face-visible {
+        opacity: 1;
       }
 
       .#{$prefix}-top-row {

@@ -29,11 +29,16 @@ declare const window: {
 // Matches ProgressCircle.tsx: ratios at/above this start blending in the "exceeded goal" gradient.
 const GRADIENT_THRESHOLD = 0.95;
 
-// A full 0 -> 1 ratio sweep takes this long; other from/to spans scale proportionally, so the fill
-// always moves at the same constant angular speed regardless of the actual minutes-practiced jump.
-// Exported so callers (MusoraEndScreenProgressRings) can compute how long a given animateProgress
-// call will take without duplicating this constant.
+// A full 0 -> 1 sweep takes this long; other spans scale proportionally for constant angular speed.
+// Exported so MusoraEndScreenProgressRings can compute a given animateProgress call's duration.
 export const DAILY_RING_FULL_LOOP_DURATION_MS = 1000;
+
+// Floor on the above — a tiny from/to delta would otherwise animate for an imperceptible instant.
+export const DAILY_RING_MIN_ANIMATION_DURATION_MS = 400;
+
+// Below this *raw* (pre-floor) duration, playWhooshForSweep's capped time-stretch would sound
+// crushed — checked against the raw value so the sound stays gated out even past the floor above.
+const SWEEP_SOUND_MIN_RAW_DURATION_MS = 200;
 
 // Base accelerate/decelerate curve. Sine (not cubic) for a visibly slower top speed.
 function easeInOutSine(x: number): number {
@@ -50,9 +55,8 @@ function easeInOutBack(x: number): number {
     : (Math.pow(2 * x - 2, 2) * ((BACK_EASE_C2 + 1) * (x * 2 - 2) + BACK_EASE_C2) + 2) / 2;
 }
 
-// easeInOutBack dips backward before accelerating (an "anticipation" wind-up) — not wanted. Blended
-// in only from x=0.5 onward, where it's already >= easeInOutSine, so the dip never shows but the
-// overshoot at the end survives untouched.
+// easeInOutBack's "anticipation" wind-up dip isn't wanted — blended in only from x=0.5 onward,
+// where it's already >= easeInOutSine, so the dip never shows but the end overshoot survives.
 const BACK_BLEND_START = 0.5;
 const BACK_BLEND_END = 0.6;
 
@@ -70,10 +74,8 @@ function dailyFillEase(x: number): number {
 // 100px inner card at a 136px ring size, with a 6px gap to the stroke.
 const INNER_CARD_RATIO = 100 / 136;
 
-// Figma's ring is authored at 136px with a 12px stroke — this ratio lets both the stroke width
-// (an SVG attribute, not styleable via CSS) and the inner card's text/icon (via the --ring-scale
-// custom property consumed in SCSS) scale proportionally when `size` is configured smaller/larger,
-// e.g. the 98px settled size used in the up-next end-screen slot (Figma: Custom-Goals-On-The-End-Screens).
+// Figma's ring is authored at 136px with a 12px stroke — this ratio scales both the stroke width
+// and the inner card's text/icon (via --ring-scale) when `size` is configured smaller/larger.
 const DEFAULT_SIZE = 136;
 const STROKE_WIDTH_RATIO = 12 / DEFAULT_SIZE;
 
@@ -155,11 +157,8 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     const goldTrackSize = this.size * GOLD_TRACK_SIZE_RATIO;
     const goldTrackOffset = (this.size - goldTrackSize) / 2;
 
-    // prefixCss() returns the same string for every instance of this component — fine for CSS
-    // classes, but an SVG id/url(#id) pair must be unique per *instance*, or two rings on the
-    // same page resolve url(#...) to whichever instance's <defs> the browser finds first (one
-    // ring then visibly driven by the other's rotation/opacity). this.config.id is already
-    // unique per instance, so it's used here as a disambiguating suffix.
+    // prefixCss() is the same string for every instance, but an SVG id/url(#id) must be unique
+    // per instance or two rings on one page fight over whose <defs> wins — suffix with config.id.
     const gradientId = `${this.prefixCss('daily-ring-exceeded-gradient')}-${this.config.id}`;
     const maskId = `${this.prefixCss('daily-ring-gold-blend-mask')}-${this.config.id}`;
 
@@ -173,19 +172,16 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
         `<stop offset="45%" class="${this.prefixCss('daily-ring-gradient-stop')}" />` +
         '<stop offset="80%" stop-opacity="0" />' +
         '</linearGradient>' +
-        // Reveals a small arc of the *static* illustrated gold-track image (below) through a
-        // window shaped and rotated exactly like daily-ring-dot. Unlike a separate rotating
-        // raster asset, this always samples the real track's own pixels at the current angle —
-        // no seam, no baked-in shadow of its own to clash with the ring underneath it.
+        // Reveals a small arc of the *static* gold-track image through a window shaped/rotated
+        // like daily-ring-dot — always samples the real track's own pixels, no seam.
         `<mask id="${maskId}">` +
         `<circle class="${this.prefixCss('daily-ring-gold-blend-mask-shape')}" cx="${center}" cy="${center}" ` +
         `r="${this.radius}" stroke="#fff" stroke-width="${this.strokeWidth}" fill="none" stroke-linecap="round" ` +
         `stroke-dasharray="1 ${this.circumference - 1}" stroke-dashoffset="${-this.circumference}" />` +
         '</mask>' +
         '</defs>' +
-        // Groups track/fill/exceeded/dot so one shared pop-scale animation on the group covers
-        // all four at once, instead of pasting the same scale keyframe onto each separately.
-        // Each still carries its own rotation and its own opacity/filter celebrate animation.
+        // Groups track/fill/exceeded/dot under one shared pop-scale animation instead of
+        // pasting the same keyframe onto each; each still has its own rotation/celebrate animation.
         `<g class="${this.prefixCss('daily-ring-pop-group')}">` +
         `<circle class="${this.prefixCss('daily-ring-track')}" cx="${center}" cy="${center}" r="${this.radius}" ` +
         `stroke-width="${this.strokeWidth}" fill="none" />` +
@@ -301,14 +297,16 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     const startRatio = Math.max(0, from / goal);
     this.targetRatio = Math.max(0, to / goal);
 
-    // Every call starts fresh from `from`'s actual state, instead of carrying over whatever
-    // celebration state a previous call left behind — reset to the non-achieved baseline first,
-    // then instantly re-apply the achieved state if `from` is already past the goal.
+    // Reset to the non-achieved baseline first, then re-apply instantly if `from` is past goal —
+    // avoids carrying over celebration state a previous call left behind.
     this.resetCelebration();
     this.displayedRatio = startRatio;
     this.animationStartRatio = startRatio;
     this.animationStartTime = Date.now();
-    this.animationDurationMs = Math.abs(this.targetRatio - startRatio) * DAILY_RING_FULL_LOOP_DURATION_MS;
+    const rawDurationMs = Math.abs(this.targetRatio - startRatio) * DAILY_RING_FULL_LOOP_DURATION_MS;
+    // Only floor a real (non-zero) travel — from === to must stay a true instant no-op, not get
+    // stretched into a pointless minimum-length animation of nothing.
+    this.animationDurationMs = rawDurationMs > 0 ? Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs) : 0;
     this.setRatioProperty(this.displayedRatio);
     this.setTimeText(this.displayedRatio);
 
@@ -329,7 +327,9 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
       return;
     }
 
-    playWhooshForSweep(this.animationDurationMs);
+    if (rawDurationMs >= SWEEP_SOUND_MIN_RAW_DURATION_MS) {
+      playWhooshForSweep(this.animationDurationMs);
+    }
 
     if (this.animationFrame === null) {
       this.animationFrame = window.requestAnimationFrame(this.renderFrame);
@@ -368,9 +368,8 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.applyGoalReachedState(false);
   }
 
-  // Switches every goal-reached visual on. `instant` skips the animated transitions (used when
-  // `animateProgress` starts already past the goal) and lands directly on their end state — see
-  // the `celebration-instant` CSS utility these classes get paired with below.
+  // Switches every goal-reached visual on. `instant` skips the transitions (animateProgress
+  // starting already past goal) via the `celebration-instant` CSS utility below.
   private applyGoalReachedState(instant: boolean): void {
     this.goalReached = true;
     this.celebration?.play(instant);
@@ -399,9 +398,8 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.trackElement?.classList.add(this.prefixCss('daily-ring-track-celebrating'));
     this.fillElement?.classList.add(fillCelebrating);
     this.dotElement?.classList.add(fillCelebrating);
-    // One shared pop-scale animation on the group covers track/fill/exceeded/dot together,
-    // instead of pasting the same scale keyframe onto each. The gold-blend mask shape can't join
-    // this group (SVG <mask> content lives outside the visible tree), so it keeps its own copy.
+    // Shared pop-scale on the group covers track/fill/exceeded/dot; the gold-blend mask shape
+    // can't join (SVG <mask> content lives outside the visible tree) so it keeps its own copy.
     this.popGroupElement?.classList.add(fillCelebrating);
     this.goldBlendMaskShapeElement?.classList.add(fillCelebrating);
     this.goldBlendElement?.classList.add(this.prefixCss('daily-ring-gold-blend-playing'));
