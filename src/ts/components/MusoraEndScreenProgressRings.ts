@@ -135,11 +135,19 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
   /**
    * Step 1 baseline only: lands both rings on their pre-lesson values instantly, so they're
    * correct from the very first frame rather than waiting on {@link playSequence}. Idempotent.
+   *
+   * @param includeWeekly When false, hides the weekly face immediately (same as
+   *   {@link playSequence}'s own `!includeWeekly` branch) — otherwise it'd flash on screen as the
+   *   default-visible face until `playSequence` gets around to hiding it later.
    */
-  primeBaseline(values: IMusoraEndScreenProgressRingsSequence): void {
+  primeBaseline(values: IMusoraEndScreenProgressRingsSequence, includeWeekly: boolean): void {
     this.resetFlipState();
     this.weeklyRing.setFilledSegmentsInstant(values.weeklyFrom);
     this.dailyRing.animateProgress(values.dailyFrom, values.dailyFrom, values.dailyGoal);
+    if (!includeWeekly) {
+      this.weeklyFaceElement?.classList.add(this.prefixCss('rings-flip-face-hidden'));
+      this.dailyFaceElement?.classList.add(this.prefixCss('rings-flip-face-flipping-in'));
+    }
   }
 
   /**
@@ -159,14 +167,12 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
     onSettled?: () => void,
   ): void {
     this.clearSequenceTimers();
-    this.primeBaseline(values);
+    this.primeBaseline(values, options.includeWeekly);
 
     const dailyRevealFrom = options.includeDaily ? values.dailyFrom : values.dailyTo;
 
     if (!options.includeWeekly) {
-      // Skip the weekly face/flip entirely — land straight on the daily face.
-      this.weeklyFaceElement?.classList.add(this.prefixCss('rings-flip-face-hidden'));
-      this.dailyFaceElement?.classList.add(this.prefixCss('rings-flip-face-flipping-in'));
+      // Weekly face/flip already skipped by primeBaseline above — land straight on the daily face.
       this.dailyRing.animateProgress(dailyRevealFrom, values.dailyTo, values.dailyGoal);
 
       if (onSettled) {

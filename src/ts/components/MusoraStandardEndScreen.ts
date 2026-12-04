@@ -433,6 +433,10 @@ interface UpNextData {
   variant?: EndScreenVariant;
   unreleasedText?: string;
   disableCountdown?: boolean;
+  /** True when the cancel/secondary button should call `onReplay` instead of `onCancel` —
+   * `disableCountdown` alone can't distinguish this from a "Back to Home" cancel button, which
+   * also disables the countdown but must still call `onCancel`. */
+  cancelTriggersReplay?: boolean;
   /** Override label for the primary action button (Play Now / Go Home / Unlock Next Lesson). */
   actionLabel?: string;
   /** Override label for the secondary/cancel button. */
@@ -465,22 +469,20 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
   private upNextTextElement: DOM | null = null;
   private cancelButtonElement: DOM | null = null;
   private cancelButtonHandler: (() => void) | null = null;
+  private shouldUseCountdown = false;
 
   constructor(config: MusoraStandardEndScreenItemConfig, data: UpNextData) {
     super(config);
     this.data = data;
-    // Only setup timer when countdown is enabled and variant supports it
-    const shouldUseCountdown =
+    // Only counts down when countdown is enabled and variant supports it. Started later, once
+    // playRingIntro's own reveal has settled (toDomElement below) — not here, or it'd tick down
+    // underneath the ring/award reveal animation instead of after it.
+    this.shouldUseCountdown =
       !data.disableCountdown &&
       data.variant !== EndScreenVariant.Unreleased &&
       data.variant !== EndScreenVariant.CourseComplete &&
       data.variant !== EndScreenVariant.Locked;
-    if (shouldUseCountdown) {
-      this.setupTimer(data.delay);
-    } else {
-      // When countdown is disabled, set countdownValue to 0 so DOM checks don't fail
-      this.countdownValue = 0;
-    }
+    this.countdownValue = this.shouldUseCountdown ? data.delay : 0;
   }
 
   protected toDomElement(): DOM {
@@ -559,7 +561,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       const playNowLabel = this.data.actionLabel || 'Play Now';
 
       const cancelButton = new DOM('button', { class: this.prefixCss('cancel-button') }).html(cancelLabel);
-      if (this.data.disableCountdown) {
+      if (this.data.cancelTriggersReplay ?? this.data.disableCountdown) {
         cancelButton.on('click', this.onReplay.bind(this));
       } else {
         this.cancelButtonHandler = this.onCancel.bind(this);
@@ -577,7 +579,11 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       // Header title stays visible throughout; only these three fade in if/when a full-screen
       // reveal plays (Figma only captured the button row's own fade-in point — the rest matches
       // it). playRingIntro no-ops (leaves ringSlot empty) if there's truly nothing to show.
-      this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow]);
+      this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow], () => {
+        if (this.shouldUseCountdown) {
+          this.setupTimer(this.data.delay);
+        }
+      });
 
       return itemElement;
     }
@@ -720,7 +726,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
         class: this.prefixCss('cancel-button'),
       }).html(cancelLabel);
 
-      if (isLockedVariant || isCountdownDisabled) {
+      if (isLockedVariant || (this.data.cancelTriggersReplay ?? isCountdownDisabled)) {
         cancelButton.on('click', this.onReplay.bind(this));
       } else {
         this.cancelButtonHandler = this.onCancel.bind(this);
@@ -750,7 +756,9 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     if (this.upNextTextElement) {
       this.upNextTextElement.html('Up Next');
     }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
+    // Only a real "pause the live countdown" Cancel becomes Replay — not a "Back to Home"/
+    // locked button that happens to share this same click handler.
+    if (!this.data.disableCountdown && this.cancelButtonElement && this.cancelButtonHandler) {
       this.cancelButtonElement.html('Replay');
       this.cancelButtonElement.off('click', this.cancelButtonHandler);
       this.cancelButtonElement.on('click', this.onReplay.bind(this));
@@ -761,7 +769,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     if (this.upNextTextElement) {
       this.upNextTextElement.html('Up Next');
     }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
+    if (!this.data.disableCountdown && this.cancelButtonElement && this.cancelButtonHandler) {
       this.cancelButtonElement.html('Replay');
       this.cancelButtonElement.off('click', this.cancelButtonHandler);
       this.cancelButtonElement.on('click', this.onReplay.bind(this));
@@ -813,10 +821,17 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
    * and top-gap are both measured live (not replicated from Figma's px) since this layout is
    * responsive.
    */
-  private playRingIntro(itemElement: DOM, topRow: DOM, ringSlot: DOM, revealTargets: DOM[]): void {
+  private playRingIntro(
+    itemElement: DOM,
+    topRow: DOM,
+    ringSlot: DOM,
+    revealTargets: DOM[],
+    onSettled: () => void,
+  ): void {
     const award = this.data.award;
     if (!award && !this.data.dailyProgress && !this.data.weeklyProgress) {
       // Progress genuinely absent (not just unchanged) and no award: nothing to show at all.
+      onSettled();
       return;
     }
 
@@ -844,6 +859,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
         ringSlot.append(dailyRing.getDomElement());
         dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal);
       }
+      onSettled();
       return;
     }
 
@@ -886,7 +902,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       inner.append(awardFlip.getDomElement());
     }
 
-    rings?.primeBaseline(sequence);
+    rings?.primeBaseline(sequence, includeWeekly);
     stage.append(inner);
     itemElement.append(stage);
 
@@ -910,6 +926,10 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       stage.addClass(this.prefixCss('ring-intro-settling'));
 
       revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
+
+      // Countdown starts once the fade-in this just triggered has actually finished, not when it
+      // merely begins — otherwise it'd tick down underneath the reveal animation.
+      setTimeout(onSettled, RING_INTRO_SETTLE_DURATION_MS);
     };
 
     const playAwardThenSettle = (): void => {
