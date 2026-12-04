@@ -1,6 +1,141 @@
 @import '../variables';
 @import '../mixins';
 
+// Award-reveal flip (Figma: Custom-Goals-On-The-End-Screens, node 10601:225 "Award (spin)") — see
+// MusoraAwardFlip.ts. Unscoped (not nested under the end-screen's own selectors) since the
+// component's root carries the `award` class wherever it's mounted, including standalone test
+// harnesses. Durations come from its own TS constants via the custom properties it sets on its
+// root, not hardcoded here.
+
+// Bare 1-class default so `position: relative` (required for the face children's `position:
+// absolute; inset: 0` to size against this box, not the viewport) and a sane standalone size
+// apply wherever MusoraAwardFlip is mounted outside the real end screen. The real end screen's
+// own `.content-row .award { ... }` rule below is more specific and overrides this there,
+// keeping its existing responsive clamp()/aspect-ratio sizing exactly as before.
+.#{$prefix}-award {
+  height: 142px;
+  aspect-ratio: 0.9;
+  position: relative;
+}
+
+.#{$prefix}-award-flip-face {
+  inset: 0;
+  opacity: 0;
+  position: absolute;
+  transform: scaleX(0);
+  transform-origin: 50% 50%;
+}
+
+// Real <img>, not a CSS background-image — this WebView doesn't reliably rasterize a remote SVG
+// referenced that way.
+.#{$prefix}-award-flip-face-img {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.#{$prefix}-award-flip-face-unearned {
+  transform: scaleX(1);
+}
+
+.#{$prefix}-award-flip-face-visible {
+  opacity: 1;
+  // Unsquashes whichever face is shown — needed for a static (never-flipped) setAward() landing
+  // directly on the front face, which only `.award-flip-landed .award-flip-face-front` covered before.
+  transform: scaleX(1);
+}
+
+// Phase 1: locked face collapses away.
+.#{$prefix}-award-flip-face-exiting {
+  transition: transform var(--award-flip-unearned-exit-duration, 545ms) ease-in;
+  transform: scaleX(0);
+}
+
+// Phase 2: back face bulges in and back out — a keyframe (not a transition), since it animates
+// away from its own end state (0 -> 1 -> 0), not toward one.
+.#{$prefix}-award-flip-face-peeking {
+  animation: #{$prefix}-award-flip-back-peek var(--award-flip-back-peek-duration, 330ms) cubic-bezier(0.5, 0, 0.5, 1);
+}
+
+// Phase 3: earned face expands in.
+.#{$prefix}-award-flip-face-entering {
+  transition: transform var(--award-flip-front-enter-duration, 545ms) ease-out;
+  transform: scaleX(1);
+}
+
+// Without this, removing `entering` at landing would fall back to the base `scaleX(0)` and
+// squash the whole face (pop child included) to nothing.
+.#{$prefix}-award-flip-landed .#{$prefix}-award-flip-face-front {
+  transform: scaleX(1);
+}
+
+// Artwork + landing-pop scale live here, not on the front face itself, so the pop's `transform`
+// never collides with the front face's own squash transition mid-animation (see overlap above).
+.#{$prefix}-award-flip-face-pop {
+  inset: 0;
+  position: absolute;
+}
+
+// Phase 4: landing pop, starting slightly before the front face has fully expanded in.
+.#{$prefix}-award-flip-landed .#{$prefix}-award-flip-face-pop {
+  animation: #{$prefix}-award-flip-landing-pop var(--award-flip-landing-pop-duration, 440ms)
+    cubic-bezier(0.5, 0, 0.5, 1) forwards;
+}
+
+// Brand-logo overlay drawn on top of blank template art — mirrors AwardImage.tsx's template+logo
+// compositing. Distinct from the legacy `.award-logo` fallback used only with no template art.
+.#{$prefix}-award-flip-logo {
+  inset: 0;
+  margin: auto;
+  object-fit: contain;
+  position: absolute;
+  width: 60%;
+}
+
+.#{$prefix}-award-flip-logo-hidden {
+  display: none;
+}
+
+// Unearned face's logo: a flat `#363636` silhouette (AwardImage.tsx's locked treatment) via
+// `filter`, since this WebView can't mask/tint a remote SVG — invert(21%) ≈ 0x36 from black.
+.#{$prefix}-award-flip-logo-unearned {
+  filter: brightness(0) invert(21%);
+}
+
+.#{$prefix}-award-flip-logo-singeo {
+  bottom: 15%;
+  width: 55%;
+}
+
+@keyframes #{$prefix}-award-flip-back-peek {
+  0% {
+    transform: scaleX(0);
+  }
+
+  50% {
+    transform: scaleX(1);
+  }
+
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes #{$prefix}-award-flip-landing-pop {
+  0% {
+    transform: scale(1);
+  }
+
+  55% {
+    transform: scale(1.1);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
 .#{$prefix}-ui-musora-standard-end-screen {
   @extend %ui-container;
 
@@ -17,7 +152,7 @@
     width: 100%;
     flex: 1;
     background-color: $color-musora-button;
-    padding: 16px 16px 24px 16px;
+    padding: $musora-space-12 $musora-space-16 $musora-space-24 $musora-space-16;
     max-width: 100%;
     overflow: hidden;
     box-sizing: border-box;
@@ -29,20 +164,20 @@
     }
 
     .#{$prefix}-close-button {
-      background: none;
+      background-color: rgba(0, 12, 23, 0.8);
       border: none;
       cursor: pointer;
-      color: $color-primary;
+      color: $musora-primary-10;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 32px;
-      height: 32px;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
       transition: all $animation-duration-short ease;
       background-image: url('../../assets/images/close.svg');
-      background-size: 16px;
+      background-size: 12px;
       background-position: center;
       background-repeat: no-repeat;
 
@@ -52,20 +187,20 @@
     }
 
     .#{$prefix}-back-button {
-      background: none;
+      background-color: rgba(0, 12, 23, 0.8);
       border: none;
       cursor: pointer;
-      color: $color-primary;
+      color: $musora-primary-10;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 32px;
-      height: 32px;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
       transition: all $animation-duration-short ease;
       background-image: url('../../assets/images/angle-left.svg');
-      background-size: 16px;
+      background-size: 12px;
       background-position: center;
       background-repeat: no-repeat;
 
@@ -81,6 +216,63 @@
       width: 100%;
       height: 100%;
       justify-content: space-between;
+      // Anchor for .ring-intro-stage's absolute positioning below.
+      position: relative;
+
+      // Hidden during the ring-intro sequence, fading in once the ring settles. .top-title is
+      // deliberately excluded — it stays visible throughout.
+      .#{$prefix}-divider,
+      .#{$prefix}-next-lesson-column,
+      .#{$prefix}-button-row {
+        transition: opacity 400ms ease;
+      }
+
+      .#{$prefix}-pre-reveal {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      // Full-size reveal stage (Figma node 10598:186 "Daily Goal") — `top` set inline via
+      // MusoraStandardEndScreen.ts `playRingIntro` (RING_INTRO_TOP_GAP_PX below the header).
+      .#{$prefix}-ring-intro-stage {
+        position: absolute;
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      .#{$prefix}-ring-intro-inner {
+        position: relative;
+        transition: transform var(--ring-intro-settle-duration, 480ms) cubic-bezier(0.5, 0, 0.5, 1);
+
+        // Matches the rings' own RING_INTRO_SIZE when an award plays in this full-size stage
+        // instead of (or after) the rings — keeps both consistently sized/centered.
+        .#{$prefix}-award {
+          height: 136px;
+        }
+      }
+
+      // Transform set inline via `--ring-intro-settle-transform` once the ring lands — measured
+      // live (see `playRingIntro`), not a fixed px offset, since this layout is responsive.
+      .#{$prefix}-ring-intro-settling .#{$prefix}-ring-intro-inner {
+        transform: var(--ring-intro-settle-transform, none);
+      }
+
+      // Cross-fade between the rings face and the award face when both play in sequence (Figma
+      // doesn't define a transition for this combination, unlike the rings' own scaleX flip).
+      .#{$prefix}-ring-award-flip-face {
+        inset: 0;
+        opacity: 0;
+        position: absolute;
+        transition: opacity 300ms ease;
+      }
+
+      .#{$prefix}-ring-award-flip-face-visible {
+        opacity: 1;
+      }
 
       .#{$prefix}-top-row {
         display: flex;
@@ -97,13 +289,93 @@
             font-weight: bold;
           }
         }
+
+        // Standard-variant header title (Figma: Custom-Goals-On-The-End-Screens) — same treatment
+        // as the award item's header, which this layout otherwise mirrors.
+        .#{$prefix}-top-title {
+          text-align: center;
+          font-size: clamp(14px, 2.5vw, 16px);
+          color: $musora-primary-10;
+          flex: 1;
+          font-family: 'Open Sans', sans-serif;
+          font-weight: 800;
+        }
       }
 
+      // Standard-variant content row: ring-or-award slot + divider + compact next-lesson card.
       .#{$prefix}-content-row {
         display: flex;
         align-items: center;
-        gap: clamp(8px, 3vw, 16px);
 
+        .#{$prefix}-up-next-ring-slot {
+          // Matches the 98px ring/award size configured in MusoraStandardEndScreen.ts
+          // (UP_NEXT_RING_SLOT_SIZE) — this slot only ever shows the settled, post-animation size.
+          width: 98px;
+          height: 98px;
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-right: $musora-space-16;
+
+          // Override the award item's clamp()-based responsive sizing when the award art is shown
+          // here instead of in .musora-award-end-screen-item.
+          .#{$prefix}-award {
+            height: 98px;
+          }
+        }
+
+        .#{$prefix}-divider {
+          align-self: stretch;
+          width: 1px;
+          background-color: rgba(255, 255, 255, 0.2);
+          flex-shrink: 0;
+        }
+
+        .#{$prefix}-next-lesson-column {
+          display: flex;
+          flex-direction: column;
+          gap: $musora-space-8;
+          flex: 1;
+          min-width: 0;
+          margin-left: $musora-space-16;
+
+          .#{$prefix}-up-next-text {
+            text-align: left;
+            font-size: 12px;
+            color: $musora-primary-9;
+
+            .#{$prefix}-timer {
+              font-weight: bold;
+            }
+          }
+        }
+
+        .#{$prefix}-next-lesson-card {
+          display: flex;
+          align-items: center;
+          gap: $musora-space-8;
+
+          .#{$prefix}-thumbnail {
+            width: 100px;
+            height: 56px;
+            background-size: cover;
+            background-position: center;
+            border-radius: 4px;
+            flex-shrink: 0;
+          }
+
+          .#{$prefix}-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: $musora-primary-10;
+            line-height: 1.3;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+        }
+
+        // Legacy (unreleased/course-complete/locked) layout — unchanged big thumbnail + text area.
         .#{$prefix}-thumbnail {
           width: 160px;
           height: auto;
@@ -160,7 +432,7 @@
       .#{$prefix}-button-row {
         display: flex;
         justify-content: center;
-        gap: 8px;
+        gap: $musora-space-16;
         height: 32px;
         align-items: center;
         flex-shrink: 0;
@@ -177,12 +449,18 @@
 
           border-radius: 24px;
           font-size: 16px;
-          font-weight: bold;
+          // Bebas Neue only has a single (400) weight — requesting bold/700 makes the browser
+          // synthesize a faux-bold, which looks noticeably heavier/blockier than Figma's render.
+          font-weight: normal;
           letter-spacing: 1px;
           font-family: 'Bebas Neue', sans-serif;
           cursor: pointer;
           transition: all $animation-duration-short ease;
-          height: 30px;
+          height: 32px;
+          // Bebas Neue's glyphs sit high in their line box (no descenders) — flex centering alone
+          // reads as sitting above true-center; this nudges the visible ink down to compensate.
+          padding-top: 2px;
+          box-sizing: border-box;
         }
 
         .#{$prefix}-cancel-button {
@@ -201,176 +479,6 @@
           background-color: $color-musora-button;
           color: white;
           border: 1px solid white;
-        }
-      }
-    }
-
-    .#{$prefix}-musora-method-session-end-screen-item {
-      flex: 1;
-      display: flex;
-      justify-content: space-between;
-      flex-direction: column;
-
-      .#{$prefix}-top-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-
-        .#{$prefix}-top-title {
-          text-align: center;
-          font-size: clamp(14px, 2.5vw, 18px);
-          color: $color-primary;
-          flex: 1;
-          color: #fff;
-          font-family: 'Open Sans', sans-serif;
-          font-weight: 800;
-        }
-      }
-
-      .#{$prefix}-content-row {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        gap: 12px;
-        flex: 1;
-        width: 100%;
-
-        .#{$prefix}-thumbnail-container {
-          display: flex;
-          flex-direction: row;
-          justify-content: center;
-          align-items: center;
-          gap: clamp(8px, 2vh, 15px);
-          flex-wrap: wrap;
-          width: 100%;
-
-          .#{$prefix}-session-step {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-
-            .#{$prefix}-thumbnail {
-              width: 100%;
-              height: auto;
-              aspect-ratio: 16 / 9;
-              background-size: cover;
-              background-position: center;
-              border-radius: 4px;
-              flex-shrink: 0;
-
-              .#{$prefix}-completed {
-                width: 100%;
-                height: 100%;
-                background-color: #0c152466;
-
-                background-image: url('../../assets/images/check.svg');
-                background-size: 40%;
-                background-position: center;
-                background-repeat: no-repeat;
-              }
-
-              .#{$prefix}-locked {
-                width: 100%;
-                height: 100%;
-                background-color: #0c152466;
-
-                background-image: url('../../assets/images/musora-lock.svg');
-                background-size: 32%;
-                background-position: center;
-                background-repeat: no-repeat;
-              }
-            }
-
-            .#{$prefix}-label {
-              font-family: 'Open Sans', sans-serif;
-              text-overflow: ellipsis;
-              font-size: clamp(12px, 2.2vw, 14px);
-              font-style: normal;
-              font-weight: 400;
-              line-height: normal;
-              text-align: center;
-
-              &.#{$prefix}-completed {
-                color: #666e7d;
-              }
-
-              &.#{$prefix}-time {
-                .#{$prefix}-timer {
-                  font-weight: bold;
-                }
-              }
-            }
-          }
-        }
-
-        .#{$prefix}-complete-container {
-          display: flex;
-          flex-direction: row;
-          justify-content: center;
-          align-items: center;
-          gap: clamp(8px, 2vw, 16px);
-        }
-
-        .#{$prefix}-complete-image {
-          width: clamp(20px, 3vw, 28px);
-          aspect-ratio: 1;
-          display: block;
-          margin: 0 auto;
-          background-image: url('../../assets/images/session-complete.svg');
-          background-position: center;
-          background-repeat: no-repeat;
-          background-size: contain;
-        }
-
-        .#{$prefix}-complete-text {
-          color: #fff;
-          font-family: 'Open Sans', sans-serif;
-          font-size: 12px;
-          font-style: normal;
-          font-weight: 400;
-          line-height: normal;
-        }
-      }
-
-      .#{$prefix}-button-row {
-        display: flex;
-        justify-content: center;
-        gap: 8px;
-        height: 32px;
-        align-items: center;
-        flex-shrink: 0;
-        width: 100%;
-
-        .#{$prefix}-cancel-button,
-        .#{$prefix}-play-now-button {
-          flex: 1;
-          max-width: 320px;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-
-          border-radius: 24px;
-          font-size: 16px;
-          font-weight: bold;
-          font-family: 'Bebas Neue', sans-serif;
-          font-weight: 700;
-          cursor: pointer;
-          transition: all $animation-duration-short ease;
-          height: 30px;
-          letter-spacing: 1px;
-        }
-
-        .#{$prefix}-cancel-button {
-          background-color: $color-musora-button;
-          color: white;
-          border: 1px solid white;
-        }
-
-        .#{$prefix}-play-now-button {
-          background-color: #fff;
-          color: #333;
-          border: none;
         }
       }
     }
@@ -459,7 +567,7 @@
       .#{$prefix}-button-row {
         display: flex;
         justify-content: center;
-        gap: 8px;
+        gap: $musora-space-16;
         height: 32px;
         align-items: center;
         flex-shrink: 0;
@@ -474,13 +582,18 @@
 
           border-radius: 24px;
           font-size: 16px;
-          font-weight: bold;
+          // Bebas Neue only has a single (400) weight — requesting bold/700 makes the browser
+          // synthesize a faux-bold, which looks noticeably heavier/blockier than Figma's render.
+          font-weight: normal;
           font-family: 'Bebas Neue', sans-serif;
-          font-weight: 700;
           cursor: pointer;
           transition: all $animation-duration-short ease;
-          height: 30px;
+          height: 32px;
           letter-spacing: 1px;
+          // Bebas Neue's glyphs sit high in their line box (no descenders) — flex centering alone
+          // reads as sitting above true-center; this nudges the visible ink down to compensate.
+          padding-top: 2px;
+          box-sizing: border-box;
         }
 
         .#{$prefix}-cancel-button {
@@ -532,8 +645,7 @@
       padding: 30px 30px;
     }
 
-    .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-top-row .#{$prefix}-back-button,
-    .#{$prefix}-musora-method-session-end-screen-item .#{$prefix}-top-row .#{$prefix}-back-button {
+    .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-top-row .#{$prefix}-back-button {
       display: flex !important;
     }
 
@@ -560,14 +672,6 @@
             font-size: 14px;
           }
         }
-      }
-    }
-
-    .#{$prefix}-musora-method-session-end-screen-item {
-      padding: 30px;
-
-      .#{$prefix}-top-row {
-        padding-left: 0px;
       }
     }
 
@@ -603,7 +707,6 @@
 
     // Constrain the content items to be smaller and centered
     .#{$prefix}-musora-up-next-end-screen-item,
-    .#{$prefix}-musora-method-session-end-screen-item,
     .#{$prefix}-musora-award-end-screen-item {
       max-width: min(65vw, 600px);
       max-height: 65vh;
@@ -618,7 +721,6 @@
 
     > .#{$prefix}-container-wrapper {
       .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-back-button,
-      .#{$prefix}-musora-method-session-end-screen-item .#{$prefix}-back-button,
       .#{$prefix}-musora-award-end-screen-item .#{$prefix}-back-button {
         position: absolute;
         top: clamp(12px, 2vh, 20px);
@@ -628,7 +730,6 @@
       }
 
       .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-close-button,
-      .#{$prefix}-musora-method-session-end-screen-item .#{$prefix}-close-button,
       .#{$prefix}-musora-award-end-screen-item .#{$prefix}-close-button {
         position: absolute;
         top: clamp(12px, 2vh, 20px);
@@ -680,13 +781,12 @@
 @media (max-width: 600px) {
   .#{$prefix}-ui-musora-standard-end-screen {
     > .#{$prefix}-container-wrapper {
-      padding: 16px 16px 24px 16px;
+      padding: $musora-space-12 $musora-space-16 $musora-space-24 $musora-space-16;
       align-items: stretch;
     }
 
     &.#{$prefix}-recommendations {
       .#{$prefix}-musora-up-next-end-screen-item,
-      .#{$prefix}-musora-method-session-end-screen-item,
       .#{$prefix}-musora-award-end-screen-item {
         gap: clamp(8px, 1.5vh, 12px);
       }
@@ -703,12 +803,6 @@
             aspect-ratio: 16 / 9;
             flex-shrink: 0;
           }
-        }
-      }
-
-      .#{$prefix}-musora-method-session-end-screen-item {
-        .#{$prefix}-button-row {
-          margin-top: 8px;
         }
       }
     }
