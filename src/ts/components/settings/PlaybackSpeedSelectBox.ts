@@ -105,8 +105,18 @@ export class PlaybackSpeedSelectBox extends SelectBox {
       applyPlaybackSpeed(player, speed);
     };
 
+    // Do not persist speed changes made during a livestream — the preference
+    // is VOD-only and should not carry over to future live sessions.
+    const persistSpeed = (value: string): void => {
+      if (!player.isLive()) {
+        StorageUtils.setItem(PlaybackSpeedSelectBox.STORAGE_KEY, value);
+      }
+    };
+
+    // Held at 1x until the app confirms, so a declined speed isn't restored on the next source.
     const requestSpeed = (speed: number): void => {
       const label = this.speedDisplayLabels[this.keyForPlaybackSpeed(speed)] ?? `${speed}x`;
+      persistSpeed('1');
       this.setSpeed(1);
       customMessageHandler?.sendAsynchronous(PLAYBACK_SPEED_REQUEST_MESSAGE, JSON.stringify({ speed, label }));
     };
@@ -118,11 +128,7 @@ export class PlaybackSpeedSelectBox extends SelectBox {
         return;
       }
       apply(speed);
-      // Do not persist speed changes made during a livestream — the preference
-      // is VOD-only and should not carry over to future live sessions.
-      if (!player.isLive()) {
-        StorageUtils.setItem(PlaybackSpeedSelectBox.STORAGE_KEY, value);
-      }
+      persistSpeed(value);
       this.selectItem(value);
     });
 
@@ -148,12 +154,8 @@ export class PlaybackSpeedSelectBox extends SelectBox {
         syncUiWithPlayerSpeed();
         return;
       }
+      // Not held back while guarded: the app asks about a speed off 1x once playback starts.
       const persistedSpeed = parseFloat(persisted);
-      if (isSpeedGuarded && !isNormalSpeed(persistedSpeed)) {
-        apply(1);
-        requestSpeed(persistedSpeed);
-        return;
-      }
       apply(persistedSpeed);
       this.setSpeed(persistedSpeed);
     };
