@@ -86,6 +86,7 @@ describe('PlaybackSpeedSelectBox speed guard', () => {
     expect(setPlaybackSpeed).not.toHaveBeenCalledWith(0.75);
     expect(selectBox.getSelectedItem()).toBe('1');
     expect(requests()).toEqual([{ speed: 0.75, label: '0.75x' }]);
+    expect(StorageUtils.getItem(STORAGE_KEY)).toBe('1');
   });
 
   it('applies the speed the app confirms', () => {
@@ -110,15 +111,16 @@ describe('PlaybackSpeedSelectBox speed guard', () => {
     expect(requests()).toEqual([]);
   });
 
-  it('starts a guarded source at 1x and asks for the saved speed', () => {
+  it('restores the saved speed on a guarded source without asking', () => {
     StorageUtils.setItem(STORAGE_KEY, '0.75');
     send('setPlaybackSpeedGuard', { enabled: true });
 
     restoreSpeed();
 
-    expect(setPlaybackSpeed).not.toHaveBeenCalledWith(0.75);
-    expect(selectBox.getSelectedItem()).toBe('1');
-    expect(requests()).toEqual([{ speed: 0.75, label: '0.75x' }]);
+    expect(setPlaybackSpeed).toHaveBeenCalledWith(0.75);
+    expect(selectBox.getSelectedItem()).toBe('0.75');
+    expect(requests()).toEqual([]);
+    expect(StorageUtils.getItem(STORAGE_KEY)).toBe('0.75');
   });
 
   it('restores the saved speed once the guard is off', () => {
