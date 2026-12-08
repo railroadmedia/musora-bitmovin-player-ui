@@ -14,7 +14,7 @@ import { playGoalCelebrationChime, playWhooshForSweep } from './SoundEffects';
  * @category Configs
  */
 export interface MusoraDailyProgressRingConfig extends ComponentConfig {
-  /** Outer diameter of the ring, in px. Default: 136 (Figma: Custom-Goals-On-The-End-Screens). */
+  /** Outer diameter of the ring, in px. Default: 136. */
   size?: number;
   /** Ring stroke width, in px. Default: 12. */
   strokeWidth?: number;
@@ -74,12 +74,12 @@ function dailyFillEase(x: number): number {
 // 100px inner card at a 136px ring size, with a 6px gap to the stroke.
 const INNER_CARD_RATIO = 100 / 136;
 
-// Figma's ring is authored at 136px with a 12px stroke — this ratio scales both the stroke width
+// The ring is authored at 136px with a 12px stroke — this ratio scales both the stroke width
 // and the inner card's text/icon (via --ring-scale) when `size` is configured smaller/larger.
 const DEFAULT_SIZE = 136;
 const STROKE_WIDTH_RATIO = 12 / DEFAULT_SIZE;
 
-// Figma's "Progress_1 (gold)" gold-track asset is 152px at a 136px ring (it bleeds past the ring edge).
+// The "Progress_1 (gold)" gold-track asset is 152px at a 136px ring (it bleeds past the ring edge).
 const GOLD_TRACK_SIZE_RATIO = 152 / 136;
 
 // Same "M:SS" format as ProgressCircle.tsx's formatTime (helpers.ts) — minutes unpadded.
@@ -210,7 +210,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     );
     element.get(0)?.style.setProperty('--daily-ring-circumference', this.circumference.toFixed(3));
 
-    // Figma's illustrated gold-track ring; hidden until goal-reached. Inserted before the SVG so
+    // Illustrated gold-track ring; hidden until goal-reached. Inserted before the SVG so
     // the dot/exceeded-overlay (drawn last inside it) stay on top of it.
     const goldTrack = new DOM('div', { class: this.prefixCss('daily-ring-gold-track') }).css({
       backgroundImage: `url(${GOLD_RING_TRACK_DATA_URI})`,
@@ -228,7 +228,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     });
     element.append(innerCard);
 
-    // Figma's "Gold disc" — fades in on top of the card's flat navy background on goal-reached.
+    // "Gold disc" — fades in on top of the card's flat navy background on goal-reached.
     const cardGold = new DOM('div', { class: this.prefixCss('daily-ring-card-gold') }).css({
       backgroundImage: `url(${GOLD_DISC_DATA_URI})`,
       height: `${innerCardSize}px`,
@@ -285,11 +285,9 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     return element;
   }
 
-  /**
-   * Animates the ring fill from `from` to `to` out of `goal`. Ratios above 1 (goal exceeded)
-   * wrap the fill and fade in the gradient overlay, matching `ProgressCircle.tsx`.
-   */
-  animateProgress(from: number, to: number, goal: number): void {
+  /** Animates the ring fill from `from` to `to` out of `goal` (ratios above 1 wrap + gradient
+   * overlay, matching `ProgressCircle.tsx`). `silent` lands on the end state with no sweep/sound. */
+  animateProgress(from: number, to: number, goal: number, options?: { silent?: boolean }): void {
     if (goal <= 0) {
       return;
     }
@@ -300,6 +298,23 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     // Reset to the non-achieved baseline first, then re-apply instantly if `from` is past goal —
     // avoids carrying over celebration state a previous call left behind.
     this.resetCelebration();
+
+    // The goal line doesn't change mid-animation, so it's set once here, not per frame.
+    if (this.goalElement) {
+      this.goalElement.textContent = `of ${Math.round(goal / 60)} min`;
+    }
+
+    if (options?.silent) {
+      this.displayedRatio = this.targetRatio;
+      this.animationDurationMs = 0;
+      this.setRatioProperty(this.displayedRatio);
+      this.setTimeText(this.displayedRatio);
+      if (this.targetRatio >= 1) {
+        this.applyGoalReachedState(true);
+      }
+      return;
+    }
+
     this.displayedRatio = startRatio;
     this.animationStartRatio = startRatio;
     this.animationStartTime = Date.now();
@@ -309,12 +324,6 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.animationDurationMs = rawDurationMs > 0 ? Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs) : 0;
     this.setRatioProperty(this.displayedRatio);
     this.setTimeText(this.displayedRatio);
-
-    // The goal line doesn't change mid-animation, so it's set once here, not per frame. Set
-    // before the instant goal-reached check below, which overwrites it with "complete" when due.
-    if (this.goalElement) {
-      this.goalElement.textContent = `of ${Math.round(goal / 60)} min`;
-    }
 
     if (startRatio >= 1) {
       this.applyGoalReachedState(true);
@@ -403,7 +412,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.popGroupElement?.classList.add(fillCelebrating);
     this.goldBlendMaskShapeElement?.classList.add(fillCelebrating);
     this.goldBlendElement?.classList.add(this.prefixCss('daily-ring-gold-blend-playing'));
-    // Figma's completed state decouples the layout: time recenters to the card's true middle
+    // The completed state decouples the layout: time recenters to the card's true middle
     // instead of sitting in a flex stack below the icon, which stays pinned near the top.
     this.contentElement?.classList.add(this.prefixCss('daily-ring-content-celebrating'));
     this.cardGoldElement?.classList.add(this.prefixCss('daily-ring-card-gold-playing'));
@@ -421,8 +430,8 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
         }, TEXT_CROSSFADE_SWAP_AT_MS);
       }
     }
-    // Figma (node 10542:40978): the time digits recolor white -> #4A3000 alongside the label's
-    // own crossfade (to #6B4A10) — a different target color, so its own class, not a reuse.
+    // The time digits recolor white -> #4A3000 alongside the label's own crossfade (to #6B4A10)
+    // — a different target color, so its own class, not a reuse.
     this.timeElement?.classList.add(this.prefixCss('daily-ring-time-celebrating'));
   }
 

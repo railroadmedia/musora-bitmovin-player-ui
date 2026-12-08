@@ -1,11 +1,10 @@
 @import '../variables';
 @import '../mixins';
 
-// Award-reveal flip (Figma: Custom-Goals-On-The-End-Screens, node 10601:225 "Award (spin)") — see
-// MusoraAwardFlip.ts. Unscoped (not nested under the end-screen's own selectors) since the
-// component's root carries the `award` class wherever it's mounted, including standalone test
-// harnesses. Durations come from its own TS constants via the custom properties it sets on its
-// root, not hardcoded here.
+// Award-reveal flip — see MusoraAwardFlip.ts. Unscoped (not nested under the end-screen's own
+// selectors) since the component's root carries the `award` class wherever it's mounted, including
+// standalone test harnesses. Durations come from its own TS constants via the custom properties it
+// sets on its root, not hardcoded here.
 
 // Bare 1-class default so `position: relative` (required for the face children's `position:
 // absolute; inset: 0` to size against this box, not the viewport) and a sane standalone size
@@ -209,31 +208,17 @@
       }
     }
 
-    .#{$prefix}-musora-up-next-end-screen-item {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100%;
-      justify-content: space-between;
-      // Anchor for .ring-intro-stage's absolute positioning below.
-      position: relative;
-
-      // Hidden during the ring-intro sequence, fading in once the ring settles. .top-title is
-      // deliberately excluded — it stays visible throughout.
-      .#{$prefix}-divider,
-      .#{$prefix}-next-lesson-column,
-      .#{$prefix}-button-row {
-        transition: opacity 400ms ease;
-      }
-
+    // Shared by both end-screen items: the full-size ring/award reveal stage, its pre-reveal/settle
+    // transitions, and the rings<->award cross-fade (see MusoraStandardEndScreen.ts's
+    // playRingAndAwardReveal/stageAndSettle). `top` is set inline via RING_INTRO_TOP_GAP_PX below
+    // each item's own header row.
+    .#{$prefix}-musora-up-next-end-screen-item,
+    .#{$prefix}-musora-award-end-screen-item {
       .#{$prefix}-pre-reveal {
         opacity: 0;
         pointer-events: none;
       }
 
-      // Full-size reveal stage (Figma node 10598:186 "Daily Goal") — `top` set inline via
-      // MusoraStandardEndScreen.ts `playRingIntro` (RING_INTRO_TOP_GAP_PX below the header).
       .#{$prefix}-ring-intro-stage {
         position: absolute;
         left: 0;
@@ -242,11 +227,20 @@
         justify-content: center;
         pointer-events: none;
         z-index: 2;
+        // Shrinks the whole reveal on shorter players (see stageAndSettle); top-anchored so it
+        // scales away from the bottom edge instead of the vertical center.
+        transform: scale(var(--ring-intro-stage-scale, 1));
+        transform-origin: top center;
       }
 
       .#{$prefix}-ring-intro-inner {
         position: relative;
         transition: transform var(--ring-intro-settle-duration, 480ms) cubic-bezier(0.5, 0, 0.5, 1);
+        // Explicit box (matches RING_INTRO_SIZE) so settle()'s getBoundingClientRect() reads a
+        // real size even when both faces below are position:absolute cross-fade children, which
+        // otherwise contribute nothing to this box and collapse it to 0x0.
+        width: 136px;
+        height: 136px;
 
         // Matches the rings' own RING_INTRO_SIZE when an award plays in this full-size stage
         // instead of (or after) the rings — keeps both consistently sized/centered.
@@ -256,13 +250,13 @@
       }
 
       // Transform set inline via `--ring-intro-settle-transform` once the ring lands — measured
-      // live (see `playRingIntro`), not a fixed px offset, since this layout is responsive.
+      // live (see `stageAndSettle`), not a fixed px offset, since this layout is responsive.
       .#{$prefix}-ring-intro-settling .#{$prefix}-ring-intro-inner {
         transform: var(--ring-intro-settle-transform, none);
       }
 
-      // Cross-fade between the rings face and the award face when both play in sequence (Figma
-      // doesn't define a transition for this combination, unlike the rings' own scaleX flip).
+      // Cross-fade between the rings face and the award face when both play in sequence (no
+      // transition is defined for this combination, unlike the rings' own scaleX flip).
       .#{$prefix}-ring-award-flip-face {
         inset: 0;
         opacity: 0;
@@ -272,6 +266,25 @@
 
       .#{$prefix}-ring-award-flip-face-visible {
         opacity: 1;
+      }
+    }
+
+    .#{$prefix}-musora-up-next-end-screen-item {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      justify-content: space-between;
+      // Anchor for .ring-intro-stage's absolute positioning above.
+      position: relative;
+
+      // Hidden during the ring-intro sequence, fading in once the ring settles. .top-title is
+      // deliberately excluded — it stays visible throughout.
+      .#{$prefix}-divider,
+      .#{$prefix}-next-lesson-column,
+      .#{$prefix}-button-row {
+        transition: opacity 400ms ease;
       }
 
       .#{$prefix}-top-row {
@@ -290,8 +303,8 @@
           }
         }
 
-        // Standard-variant header title (Figma: Custom-Goals-On-The-End-Screens) — same treatment
-        // as the award item's header, which this layout otherwise mirrors.
+        // Standard-variant header title — same treatment as the award item's header, which this
+        // layout otherwise mirrors.
         .#{$prefix}-top-title {
           text-align: center;
           font-size: clamp(14px, 2.5vw, 16px);
@@ -450,7 +463,7 @@
           border-radius: 24px;
           font-size: 16px;
           // Bebas Neue only has a single (400) weight — requesting bold/700 makes the browser
-          // synthesize a faux-bold, which looks noticeably heavier/blockier than Figma's render.
+          // synthesize a faux-bold, which looks noticeably heavier/blockier than the design render.
           font-weight: normal;
           letter-spacing: 1px;
           font-family: 'Bebas Neue', sans-serif;
@@ -492,6 +505,14 @@
       max-height: 100%;
       min-height: 0;
       width: 100%;
+      // Anchor for .ring-intro-stage's absolute positioning (see the shared block above).
+      position: relative;
+
+      // Hidden during the award's ring-intro sequence, fading in once it settles.
+      .#{$prefix}-info,
+      .#{$prefix}-button-row {
+        transition: opacity 400ms ease;
+      }
 
       .#{$prefix}-top-row {
         display: flex;
@@ -583,7 +604,7 @@
           border-radius: 24px;
           font-size: 16px;
           // Bebas Neue only has a single (400) weight — requesting bold/700 makes the browser
-          // synthesize a faux-bold, which looks noticeably heavier/blockier than Figma's render.
+          // synthesize a faux-bold, which looks noticeably heavier/blockier than the design render.
           font-weight: normal;
           font-family: 'Bebas Neue', sans-serif;
           cursor: pointer;
