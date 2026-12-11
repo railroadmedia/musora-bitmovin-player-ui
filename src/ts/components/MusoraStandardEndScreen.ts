@@ -182,6 +182,9 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
               );
             }
 
+            if (typeof parsed.animationsEnabled === 'boolean') {
+              setAnimationsEnabled(parsed.animationsEnabled);
+            }
             setupUpNextScreen(parsed);
             this.show();
 
@@ -229,6 +232,9 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
               );
             }
 
+            if (typeof parsed.animationsEnabled === 'boolean') {
+              setAnimationsEnabled(parsed.animationsEnabled);
+            }
             setupAwardEndScreen(parsed);
             this.show();
 
@@ -679,6 +685,9 @@ interface UpNextData {
   /** Overrides the small label shown in place of "Up Next" when `disableCountdown` is set (e.g.
    * "Keep it going" for a My Path session-complete screen). Standard variant only. */
   upNextLabel?: string;
+  /** Carries the RN Animations toggle on the payload itself so the reveal it gates can't race the
+   * separate `setAnimationsEnabled` bridge message — see the handler below. */
+  animationsEnabled?: boolean;
 }
 
 class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
@@ -1021,6 +1030,9 @@ interface AwardData {
   dailyProgress?: RingProgress;
   /** Not shown by this layout today (stats take the slot instead) — kept for payload symmetry with UpNextData. */
   weeklyProgress?: RingProgress;
+  /** Carries the RN Animations toggle on the payload itself so the reveal it gates can't race the
+   * separate `setAnimationsEnabled` bridge message — see the handler below. */
+  animationsEnabled?: boolean;
 }
 
 class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
