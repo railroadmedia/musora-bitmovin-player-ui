@@ -16,6 +16,13 @@ const MAX_PLAYBACK_RATE = 2;
 // `stopAfterMs`) never clicks/pops at the cut.
 const STOP_FADE_OUT_S = 0.02;
 
+// A sound still waiting on a suspended AudioContext this long after it was requested is dropped
+// instead of played. On iOS the context stays suspended until the first tap, and every queued
+// resume() then resolves at once — without this, the whole animation's sounds blast out together
+// on that tap, long after the visuals they belonged to finished. Covers the brief in-flight
+// resume() right after a tap, which resolves well inside this window.
+const MAX_RESUME_WAIT_MS = 250;
+
 // Per-asset volume, 0 (silent) to 1 (clip's own recorded level) — tweak to balance the mix.
 export const WHOOSH_VOLUME = 0.5;
 export const CHIME_VOLUME = 0.6;
@@ -37,6 +44,24 @@ export function setAnimationVolume(volume: number): void {
   animationVolume = Math.min(1, Math.max(0, volume));
 }
 
+// Bumped by stopAllSoundEffects() so plays still waiting on resume()/decode when the end screen
+// closes are dropped rather than starting after it's gone.
+let playEpoch = 0;
+const activeSources = new Set<AudioBufferSourceNode>();
+
+/** Silences anything playing and cancels sounds still waiting to start — call when the end screen closes. */
+export function stopAllSoundEffects(): void {
+  playEpoch++;
+  activeSources.forEach(source => {
+    try {
+      source.stop();
+    } catch {
+      // Already stopped/ended.
+    }
+  });
+  activeSources.clear();
+}
+
 let audioContext: AudioContext | null = null;
 const bufferCache = new Map<string, Promise<AudioBuffer>>();
 
@@ -47,6 +72,8 @@ function getAudioContext(): AudioContext | null {
   }
   if (!audioContext) {
     audioContext = new Ctor();
+    audioContext.onstatechange = () =>
+      debugLog(`[SoundEffects] context state -> ${audioContext?.state} @${Math.round(performance.now())}ms`);
   }
   return audioContext;
 }
@@ -61,15 +88,30 @@ function unlockAudioContextOnFirstGesture(): void {
     return;
   }
   unlockListenerAttached = true;
+  // Runs on every gesture, not just the first: the context can be suspended again between taps,
+  // and resume() is a no-op when it's already running.
   const unlock = (event: Event): void => {
+    const context = getAudioContext();
+    if (!context) {
+      return;
+    }
+    if (context.state === 'running') {
+      return;
+    }
     debugLog('[SoundEffects] unlock gesture fired', event.type);
-    void getAudioContext()
-      ?.resume()
-      .then(() => debugLog('[SoundEffects] unlock resume() ok'));
+    void context.resume().then(() => debugLog('[SoundEffects] unlock resume() ok'));
   };
-  document.addEventListener('touchend', unlock, { once: true });
-  document.addEventListener('mousedown', unlock, { once: true });
+  document.addEventListener('touchend', unlock);
+  document.addEventListener('mousedown', unlock);
   debugLog('[SoundEffects] unlock listeners attached');
+  // Debug only: timeline of raw input vs. context state changes.
+  ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'click'].forEach(type =>
+    document.addEventListener(
+      type,
+      () => debugLog(`[SoundEffects] ${type} @${Math.round(performance.now())}ms, state`, audioContext?.state),
+      true,
+    ),
+  );
 }
 unlockAudioContextOnFirstGesture();
 
@@ -131,15 +173,31 @@ function play(dataUri: string, playbackRate = 1, volume = 1, stopAfterMs?: numbe
     return;
   }
   debugLog('[SoundEffects] play()', { state: context.state, playbackRate, volume, animationVolume });
+  const requestedAt = performance.now();
+  const requestedEpoch = playEpoch;
   // decodeAudioData() on a still-suspended context hangs forever on some WebViews, and the cached
   // promise poisons every later play() of this sound too — so wait for resume() first.
   ensureResumed(context)
     .then(() => {
+      const waitedMs = performance.now() - requestedAt;
+      if (requestedEpoch !== playEpoch) {
+        return null;
+      }
+      if (waitedMs > MAX_RESUME_WAIT_MS) {
+        debugLog('[SoundEffects] dropping stale sound, waited for resume', waitedMs);
+        return null;
+      }
       debugLog('[SoundEffects] resumed, state now', context.state);
       return loadBuffer(context, dataUri);
     })
     .then(buffer => {
+      // Re-checked: decoding a not-yet-cached clip can take long enough for the screen to close.
+      if (!buffer || requestedEpoch !== playEpoch) {
+        return;
+      }
       const source = context.createBufferSource();
+      activeSources.add(source);
+      source.onended = () => activeSources.delete(source);
       source.buffer = buffer;
       source.playbackRate.value = playbackRate;
 
