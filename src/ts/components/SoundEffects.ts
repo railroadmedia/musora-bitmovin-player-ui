@@ -1,4 +1,5 @@
 import { CHIME_AUDIO_DATA_URI, MAGIC_AUDIO_DATA_URI, WHOOSH_AUDIO_DATA_URI, WHOOSH_DURATION_MS } from './SoundAssets';
+import { debugLog } from './DebugLog';
 
 declare const window: {
   AudioContext?: typeof AudioContext;
@@ -28,6 +29,14 @@ export function setAnimationSoundsEnabled(enabled: boolean): void {
   animationSoundsEnabled = enabled;
 }
 
+// User's Animation volume slider (Settings > Audio Controls), 0 to 1 — scales every clip's own
+// fixed volume below. See the `setAnimationVolume` message handler in MusoraStandardEndScreen.ts.
+let animationVolume = 1;
+
+export function setAnimationVolume(volume: number): void {
+  animationVolume = Math.min(1, Math.max(0, volume));
+}
+
 let audioContext: AudioContext | null = null;
 const bufferCache = new Map<string, Promise<AudioBuffer>>();
 
@@ -52,11 +61,15 @@ function unlockAudioContextOnFirstGesture(): void {
     return;
   }
   unlockListenerAttached = true;
-  const unlock = (): void => {
-    void getAudioContext()?.resume();
+  const unlock = (event: Event): void => {
+    debugLog('[SoundEffects] unlock gesture fired', event.type);
+    void getAudioContext()
+      ?.resume()
+      .then(() => debugLog('[SoundEffects] unlock resume() ok'));
   };
   document.addEventListener('touchend', unlock, { once: true });
   document.addEventListener('mousedown', unlock, { once: true });
+  debugLog('[SoundEffects] unlock listeners attached');
 }
 unlockAudioContextOnFirstGesture();
 
@@ -68,6 +81,24 @@ function dataUriToArrayBuffer(dataUri: string): ArrayBuffer {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes.buffer;
+}
+
+// playGoalCelebrationChime() fires two play() calls in the same tick; each independently calling
+// resume() let one of the two hang forever on this WebView. Sharing one in-flight resume avoids it.
+let resumePromise: Promise<void> | null = null;
+function ensureResumed(context: AudioContext): Promise<void> {
+  if (context.state === 'running') {
+    return Promise.resolve();
+  }
+  if (resumePromise === null) {
+    resumePromise = context
+      .resume()
+      .catch(error => debugLog('[SoundEffects] context.resume() rejected', error))
+      .then(() => {
+        resumePromise = null;
+      });
+  }
+  return resumePromise;
 }
 
 function loadBuffer(context: AudioContext, dataUri: string): Promise<AudioBuffer> {
@@ -90,24 +121,29 @@ function perceivedVolumeToGain(volume: number): number {
 // `stopAfterMs`, when given, hard-stops playback at that point even if the (rate-adjusted) clip
 // is still going — e.g. a whoosh tightened to a window much shorter than its own natural length.
 function play(dataUri: string, playbackRate = 1, volume = 1, stopAfterMs?: number): void {
-  if (!animationSoundsEnabled) {
+  if (!animationSoundsEnabled || animationVolume === 0) {
+    debugLog('[SoundEffects] play() skipped', { animationSoundsEnabled, animationVolume });
     return;
   }
   const context = getAudioContext();
   if (!context) {
+    debugLog('[SoundEffects] no AudioContext available on this WebView');
     return;
   }
-  // Playback is always tied to a user gesture earlier in the same session (pressing play on the
-  // lesson video), but a context can still come up suspended on some WebViews.
-  void context.resume();
-
-  loadBuffer(context, dataUri)
+  debugLog('[SoundEffects] play()', { state: context.state, playbackRate, volume, animationVolume });
+  // decodeAudioData() on a still-suspended context hangs forever on some WebViews, and the cached
+  // promise poisons every later play() of this sound too — so wait for resume() first.
+  ensureResumed(context)
+    .then(() => {
+      debugLog('[SoundEffects] resumed, state now', context.state);
+      return loadBuffer(context, dataUri);
+    })
     .then(buffer => {
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = playbackRate;
 
-      const gainValue = perceivedVolumeToGain(volume);
+      const gainValue = perceivedVolumeToGain(volume * animationVolume);
       const gain = context.createGain();
       gain.gain.value = gainValue;
       source.connect(gain);
@@ -124,10 +160,12 @@ function play(dataUri: string, playbackRate = 1, volume = 1, stopAfterMs?: numbe
       gain.gain.setValueAtTime(gainValue, fadeStartTime);
       gain.gain.linearRampToValueAtTime(0, stopTime);
       source.stop(stopTime);
+      debugLog('[SoundEffects] source.start() called');
     })
-    .catch(() => {
+    .catch(error => {
       // Playback is a non-essential enhancement to the visual animation — a decode/playback
       // failure on some device/WebView combination shouldn't break the end screen itself.
+      debugLog('[SoundEffects] play() failed', error);
     });
 }
 

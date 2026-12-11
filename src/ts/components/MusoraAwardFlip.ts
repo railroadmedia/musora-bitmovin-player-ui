@@ -3,6 +3,7 @@ import { DOM } from '../DOM';
 import { buildCelebrationSparks, IMusoraCelebrationSparksHandles } from './MusoraRingCelebration';
 import { getAwardSparkColors } from './AwardSparkColors';
 import { playGoalCelebrationChime, playWhooshForSweep } from './SoundEffects';
+import { debugLog } from './DebugLog';
 
 /**
  * Configuration interface for the {@link MusoraAwardFlip}.
@@ -12,7 +13,7 @@ import { playGoalCelebrationChime, playWhooshForSweep } from './SoundEffects';
 export interface MusoraAwardFlipConfig extends ComponentConfig {
   /**
    * Reference box size, in px, used only to scale the landing spark burst's travel distance
-   * (Figma's sparks are authored against a 136px box — see `MusoraRingCelebration.ts`). The
+   * (the sparks are authored against a 136px box — see `MusoraRingCelebration.ts`). The
    * element's actual rendered size still comes from CSS (`_musorastandardendscreen.scss`'s
    * responsive `.award` sizing), not this value. Default: 136.
    */
@@ -39,8 +40,7 @@ declare const window: {
   clearTimeout: (handle: number) => void;
 };
 
-// Figma: Custom-Goals-On-The-End-Screens, node 10601:225 "Award (spin)". Tweak any of these to
-// retime the flip; nothing else in this file hardcodes a duration.
+// Tweak any of these to retime the flip; nothing else in this file hardcodes a duration.
 
 // Phase 1: the locked ("unearned") face collapses away.
 export const AWARD_FLIP_UNEARNED_EXIT_MS = 400;
@@ -54,10 +54,9 @@ export const AWARD_FLIP_LANDING_POP_DURATION_MS = 440;
 export const AWARD_FLIP_LANDING_POP_OVERLAP_MS = 100;
 
 /**
- * Plays the "locked -> back -> unearned" award-reveal flip (Figma: Custom-Goals-On-The-End-Screens,
- * node 10601:225). Three faces — unearned, back, front — stacked in the same box and swapped via a
- * 2D card-flip (scaleX squash), the same technique as {@link MusoraEndScreenProgressRings}'s ring
- * flip, generalized to three faces instead of two.
+ * Plays the "locked -> back -> unearned" award-reveal flip. Three faces — unearned, back, front —
+ * stacked in the same box and swapped via a 2D card-flip (scaleX squash), the same technique as
+ * {@link MusoraEndScreenProgressRings}'s ring flip, generalized to three faces instead of two.
  *
  * Reuses the existing `award` CSS class as its root so it drops into
  * `MusoraAwardEndScreenItem`'s layout with no sizing changes — see `_musorastandardendscreen.scss`.
@@ -175,7 +174,7 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
     this.rebuildSparks(images.brand);
 
     this.flipCapable = !!images.unearned && !!images.back;
-    console.log('[AwardFlip] setAward', { images, flipCapable: this.flipCapable });
+    debugLog('[AwardFlip] setAward', { images, flipCapable: this.flipCapable });
 
     this.setImgSrc('front', this.frontImgElement, images.front);
     this.setLogo(this.frontLogoElement, images.logo, images.brand);
@@ -226,12 +225,12 @@ export class MusoraAwardFlip extends Component<MusoraAwardFlipConfig> {
       return;
     }
     if (!url) {
-      console.log(`[AwardFlip] ${label} image: no URL provided`);
+      debugLog(`[AwardFlip] ${label} image: no URL provided`);
       img.removeAttribute('src');
       return;
     }
-    img.onload = () => console.log(`[AwardFlip] ${label} image loaded OK`, url);
-    img.onerror = () => console.log(`[AwardFlip] ${label} image FAILED to load`, url);
+    img.onload = () => debugLog(`[AwardFlip] ${label} image loaded OK`, url);
+    img.onerror = () => console.error(`[AwardFlip] ${label} image FAILED to load`, url);
     img.src = url;
   }
 
