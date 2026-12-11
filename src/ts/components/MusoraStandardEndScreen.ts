@@ -5,12 +5,40 @@ import { UIInstanceManager } from '../UIManager';
 import { HugeReplayButton } from './buttons/HugeReplayButton';
 import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
+import { MusoraAwardFlip } from './MusoraAwardFlip';
+import { IMusoraEndScreenProgressRingsSequence, MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
+import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
+import { setAnimationSoundsEnabled } from './SoundEffects';
 
 /**
  * Overlays the player and displays recommended videos for Musora standard end screen.
  *
  * @category Containers
  */
+
+// Settled, post-animation ring/award size (136 * the 0.72 scale keyframe — Figma:
+// Custom-Goals-On-The-End-Screens, "Daily Goal"). Progress rings settle here via `playRingIntro`.
+const UP_NEXT_RING_SLOT_SIZE = 98;
+
+// Figma's authored, pre-animation ring size (136 * 0.72 = 98, UP_NEXT_RING_SLOT_SIZE above).
+const RING_INTRO_SIZE = 136;
+
+// Mirrors MusoraAwardEndScreenItem's own award-flip delay below — lets the entry transition settle
+// first.
+const RING_INTRO_START_DELAY_MS = 400;
+
+// Duration of the ring's scale+translate settle and the simultaneous content fade-in. Figma's
+// motion data didn't capture this leg's easing, so it reuses the flip's.
+const RING_INTRO_SETTLE_DURATION_MS = 480;
+
+// Gap between the header row and the ring reveal (Figma node 10039:22494: header bottom y=40,
+// content top y=64). Matches the $musora-space-24 token.
+const RING_INTRO_TOP_GAP_PX = 24;
+
+// Fallback for a caller setting only one of dailyProgress/weeklyProgress (MusoraApp always sends
+// both). All-zero, not a fabricated goal — absent progress means nothing to show.
+const FALLBACK_RING_PROGRESS: RingProgress = { from: 0, to: 0, goal: 0 };
+const FALLBACK_WEEKLY_TOTAL_SEGMENTS = 0;
 
 declare const window: {
   bitmovin?: {
@@ -83,26 +111,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
       this.getDomElement().addClass(this.prefixCss('recommendations'));
     };
 
-    const setupMethodSessionScreen = (data: MethodSessionData) => {
-      clearRecommendations();
-
-      this.addComponent(
-        new MusoraMethodSessionEndScreenItem(
-          {
-            itemConfig: null, // Not using recommendations data
-            cssClasses: ['musora-method-session-end-screen-item'],
-            player: player,
-            uimanager: uimanager,
-            parentEndScreen: this,
-          },
-          data,
-        ),
-      );
-
-      this.updateComponents(); // create container DOM elements
-      this.getDomElement().addClass(this.prefixCss('recommendations'));
-    };
-
     const setupAwardEndScreen = (data: AwardData) => {
       clearRecommendations();
 
@@ -134,25 +142,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     //   thumbnail:
     //     'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
     //   delay: 5,
-    // });
-    // setupMethodSessionScreen({
-    //   lessons: [
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'completed',
-    //     },
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'next',
-    //     },
-    //     {
-    //       thumbnail: 'https://i.vimeocdn.com/video/2024105170-4d38d750f3deeb57b3e03d5f5df160e40032bd4d5c1b30d2ade46ff1e14f2cd8-d?mw=1100&mh=620',
-    //       status: 'locked',
-    //     },
-    //   ],
-    //   sessionCompleted: true,
-    //   completedText: 'Great job! Today’s Method session has been completed.',
-    //   nextLessonDelay: 5,
     // });
     // setupAwardEndScreen({
     //   award: 'https://cdn.sanity.io/files/4032r8py/staging/9470587f03479b7c1f8019c3cbcbdfe12aa267f3.png',
@@ -200,51 +189,6 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
             if (window.bitmovin?.customMessageHandler) {
               const errorDetails = {
                 type: 'upnext',
-                message: error instanceof Error ? error.message : String(error),
-                stack: error instanceof Error ? error.stack : undefined,
-                name: error instanceof Error ? error.name : undefined,
-                errorType: typeof error,
-                errorString: String(error),
-              };
-              window.bitmovin.customMessageHandler.sendAsynchronous('endScreenError', JSON.stringify(errorDetails));
-            }
-          }
-        }
-      });
-
-      window.bitmovin.customMessageHandler.on('showMethodSessionEndScreen', (data?: string) => {
-        if (data) {
-          try {
-            // Decode base64 data with proper UTF-8 handling
-            const jsonString = decodeBase64UTF8(data);
-            const parsed = JSON.parse(jsonString);
-
-            if (window.bitmovin?.customMessageHandler) {
-              window.bitmovin.customMessageHandler.sendAsynchronous(
-                'endScreenMessageReceived',
-                JSON.stringify({
-                  type: 'method',
-                  data: parsed,
-                }),
-              );
-            }
-
-            setupMethodSessionScreen(parsed);
-            this.show();
-
-            if (window.bitmovin?.customMessageHandler) {
-              window.bitmovin.customMessageHandler.sendAsynchronous(
-                'endScreenShown',
-                JSON.stringify({
-                  type: 'method',
-                  isHidden: this.isHidden(),
-                }),
-              );
-            }
-          } catch (error) {
-            if (window.bitmovin?.customMessageHandler) {
-              const errorDetails = {
-                type: 'method',
                 message: error instanceof Error ? error.message : String(error),
                 stack: error instanceof Error ? error.stack : undefined,
                 name: error instanceof Error ? error.name : undefined,
@@ -308,7 +252,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
 
       window.bitmovin.customMessageHandler.on('stopCountdown', () => {
         this.getComponents().forEach(component => {
-          if (component instanceof MusoraUpNextEndScreenItem || component instanceof MusoraMethodSessionEndScreenItem) {
+          if (component instanceof MusoraUpNextEndScreenItem) {
             component.stopTimer();
             component.onStopCountdown();
           }
@@ -331,6 +275,11 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         } else {
           this.getDomElement().removeClass(this.prefixCss('landscape'));
         }
+      });
+
+      // RN settings toggle for the ring/award animations' sound effects (whoosh/chime/sparkle).
+      window.bitmovin.customMessageHandler.on('setAnimationSoundsEnabled', (data?: string) => {
+        setAnimationSoundsEnabled(data ? JSON.parse(data) : true);
       });
     }
   }
@@ -463,6 +412,13 @@ enum EndScreenVariant {
   Locked = 'locked',
 }
 
+/** A daily/weekly practice-progress ring's pre/post-lesson values (Figma: Custom-Goals-On-The-End-Screens). */
+interface RingProgress {
+  from: number;
+  to: number;
+  goal: number;
+}
+
 interface UpNextData {
   title: string;
   subtitle: string;
@@ -477,10 +433,35 @@ interface UpNextData {
   variant?: EndScreenVariant;
   unreleasedText?: string;
   disableCountdown?: boolean;
+  /** True when the cancel/secondary button should call `onReplay` instead of `onCancel` —
+   * `disableCountdown` alone can't distinguish this from a "Back to Home" cancel button, which
+   * also disables the countdown but must still call `onCancel`. */
+  cancelTriggersReplay?: boolean;
   /** Override label for the primary action button (Play Now / Go Home / Unlock Next Lesson). */
   actionLabel?: string;
   /** Override label for the secondary/cancel button. */
   cancelLabel?: string;
+  /** Daily practice-seconds ring. Combined with `weeklyProgress` into a reveal sequence (see `playRingIntro`) in place of the award art when no `award` is set. */
+  dailyProgress?: RingProgress;
+  /** Weekly practice-days ring. See `dailyProgress`. */
+  weeklyProgress?: RingProgress;
+  /** When set, shows the award art instead of either progress ring (e.g. a path-complete award earned mid up-next flow). */
+  award?: Pick<
+    AwardData,
+    'award' | 'awardTemplate' | 'awardTemplateUnearned' | 'awardBack' | 'awardBackTemplate' | 'awardLogo' | 'awardBrand'
+  > & {
+    /** The caller already showed this award's reveal on a prior screen — skip its flip/exit-celebration here. */
+    alreadyEarned?: boolean;
+  };
+  /**
+   * The next lesson's own name, shown on the small content card (Figma: Custom-Goals-On-The-End-Screens).
+   * Distinct from the base `title`, which is the header's status line (e.g. "Lesson complete! Two more to go.").
+   * Only used by the "standard" (no `variant`) layout — other variants keep showing `title`/`subtitle` on the card.
+   */
+  lessonTitle?: string;
+  /** Overrides the small label shown in place of "Up Next" when `disableCountdown` is set (e.g.
+   * "Keep it going" for a My Path session-complete screen). Standard variant only. */
+  upNextLabel?: string;
 }
 
 class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
@@ -488,22 +469,20 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
   private upNextTextElement: DOM | null = null;
   private cancelButtonElement: DOM | null = null;
   private cancelButtonHandler: (() => void) | null = null;
+  private shouldUseCountdown = false;
 
   constructor(config: MusoraStandardEndScreenItemConfig, data: UpNextData) {
     super(config);
     this.data = data;
-    // Only setup timer when countdown is enabled and variant supports it
-    const shouldUseCountdown =
+    // Only counts down when countdown is enabled and variant supports it. Started later, once
+    // playRingIntro's own reveal has settled (toDomElement below) — not here, or it'd tick down
+    // underneath the ring/award reveal animation instead of after it.
+    this.shouldUseCountdown =
       !data.disableCountdown &&
       data.variant !== EndScreenVariant.Unreleased &&
       data.variant !== EndScreenVariant.CourseComplete &&
       data.variant !== EndScreenVariant.Locked;
-    if (shouldUseCountdown) {
-      this.setupTimer(data.delay);
-    } else {
-      // When countdown is disabled, set countdownValue to 0 so DOM checks don't fail
-      this.countdownValue = 0;
-    }
+    this.countdownValue = this.shouldUseCountdown ? data.delay : 0;
   }
 
   protected toDomElement(): DOM {
@@ -515,6 +494,99 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       },
       this,
     );
+
+    const isStandardVariant = this.data.variant === undefined;
+
+    // Figma's "standard" layout (Custom-Goals-On-The-End-Screens): header shows the status title
+    // (not a countdown), content row shows a ring-or-award slot beside a compact next-lesson card
+    // with its own "Starting in N" countdown. Other variants (unreleased/course-complete/locked)
+    // keep their existing header+content layout unchanged — Figma doesn't cover those combined
+    // with a ring yet.
+    if (isStandardVariant) {
+      const topRow = new DOM('div', { class: this.prefixCss('top-row') });
+
+      const backButton = new DOM('button', { class: this.prefixCss('back-button') });
+      backButton.on('click', this.onBack.bind(this));
+
+      const topTitle = new DOM('div', { class: this.prefixCss('top-title') }).html(this.data.title);
+
+      const closeButton = new DOM('button', { class: this.prefixCss('close-button') });
+      closeButton.on('click', this.onClose.bind(this));
+
+      topRow.append(backButton);
+      topRow.append(topTitle);
+      topRow.append(closeButton);
+      itemElement.append(topRow);
+
+      const contentRow = new DOM('div', { class: this.prefixCss('content-row') });
+
+      // Ring-or-award slot: award art takes priority, else whichever progress ring was sent.
+      // Always sized at UP_NEXT_RING_SLOT_SIZE, the settled post-animation size. Left empty here,
+      // just reserving layout space — playRingIntro below renders into it directly (static or via
+      // the full-screen overlay sequence), per the end-screen-animation-variants exclusion rules.
+      const ringSlot = new DOM('div', { class: this.prefixCss('up-next-ring-slot') });
+      contentRow.append(ringSlot);
+
+      const divider = new DOM('div', { class: this.prefixCss('divider') });
+      contentRow.append(divider);
+
+      const nextLessonColumn = new DOM('div', { class: this.prefixCss('next-lesson-column') });
+
+      const upNextText = new DOM('div', { class: this.prefixCss('up-next-text') });
+      if (this.data.disableCountdown) {
+        upNextText.html(this.data.upNextLabel || 'Up Next');
+      } else {
+        upNextText.html('Starting in ');
+        const timer = new DOM('span', { class: this.prefixCss('timer') }).html(this.countdownValue.toString());
+        upNextText.append(timer);
+      }
+      this.upNextTextElement = upNextText;
+      nextLessonColumn.append(upNextText);
+
+      const nextLessonCard = new DOM('div', { class: this.prefixCss('next-lesson-card') });
+      const thumbnail = new DOM('div', { class: this.prefixCss('thumbnail') }).css({
+        'background-image': `url(${this.data.thumbnail})`,
+      });
+      thumbnail.on('click', this.onCardPress.bind(this, 0));
+      const lessonTitle = new DOM('div', { class: this.prefixCss('title') }).html(this.data.lessonTitle || '');
+      nextLessonCard.append(thumbnail);
+      nextLessonCard.append(lessonTitle);
+      nextLessonColumn.append(nextLessonCard);
+
+      contentRow.append(nextLessonColumn);
+      itemElement.append(contentRow);
+
+      const buttonRow = new DOM('div', { class: this.prefixCss('button-row') });
+      const cancelLabel = this.data.cancelLabel || (this.data.disableCountdown ? 'Replay' : 'Cancel');
+      const playNowLabel = this.data.actionLabel || 'Play Now';
+
+      const cancelButton = new DOM('button', { class: this.prefixCss('cancel-button') }).html(cancelLabel);
+      if (this.data.cancelTriggersReplay ?? this.data.disableCountdown) {
+        cancelButton.on('click', this.onReplay.bind(this));
+      } else {
+        this.cancelButtonHandler = this.onCancel.bind(this);
+        cancelButton.on('click', this.cancelButtonHandler!);
+        this.cancelButtonElement = cancelButton;
+      }
+
+      const playNowButton = new DOM('button', { class: this.prefixCss('play-now-button') }).html(playNowLabel);
+      playNowButton.on('click', this.onAction.bind(this));
+
+      buttonRow.append(cancelButton);
+      buttonRow.append(playNowButton);
+      itemElement.append(buttonRow);
+
+      // Header title stays visible throughout; only these three fade in if/when a full-screen
+      // reveal plays (Figma only captured the button row's own fade-in point — the rest matches
+      // it). playRingIntro no-ops (leaves ringSlot empty) if there's truly nothing to show.
+      this.playRingIntro(itemElement, topRow, ringSlot, [divider, nextLessonColumn, buttonRow], () => {
+        if (this.shouldUseCountdown) {
+          this.setupTimer(this.data.delay);
+        }
+      });
+
+      return itemElement;
+    }
 
     // Row 1: "Up Next in 5" text and replay button
     const topRow = new DOM('div', {
@@ -654,7 +726,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
         class: this.prefixCss('cancel-button'),
       }).html(cancelLabel);
 
-      if (isLockedVariant || isCountdownDisabled) {
+      if (isLockedVariant || (this.data.cancelTriggersReplay ?? isCountdownDisabled)) {
         cancelButton.on('click', this.onReplay.bind(this));
       } else {
         this.cancelButtonHandler = this.onCancel.bind(this);
@@ -684,7 +756,9 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     if (this.upNextTextElement) {
       this.upNextTextElement.html('Up Next');
     }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
+    // Only a real "pause the live countdown" Cancel becomes Replay — not a "Back to Home"/
+    // locked button that happens to share this same click handler.
+    if (!this.data.disableCountdown && this.cancelButtonElement && this.cancelButtonHandler) {
       this.cancelButtonElement.html('Replay');
       this.cancelButtonElement.off('click', this.cancelButtonHandler);
       this.cancelButtonElement.on('click', this.onReplay.bind(this));
@@ -695,289 +769,225 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     if (this.upNextTextElement) {
       this.upNextTextElement.html('Up Next');
     }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
+    if (!this.data.disableCountdown && this.cancelButtonElement && this.cancelButtonHandler) {
       this.cancelButtonElement.html('Replay');
       this.cancelButtonElement.off('click', this.cancelButtonHandler);
       this.cancelButtonElement.on('click', this.onReplay.bind(this));
     }
   }
-}
 
-enum MethodSessionStatus {
-  Completed = 'completed',
-  Next = 'next',
-  Upcoming = 'upcoming',
-  Locked = 'locked',
-}
+  /** Builds a {@link MusoraAwardFlip} for `award`, landing flip-capable (locked face, ready for
+   * `playFlip`) or directly on the earned face (`staticEarned`) when it won't be flipped. */
+  private buildAwardFlip(
+    size: number,
+    award: NonNullable<UpNextData['award']>,
+    staticEarned: boolean,
+  ): MusoraAwardFlip {
+    const awardFlip = new MusoraAwardFlip({ size });
+    // Template art (awardTemplate) is a blank badge shape needing the brand logo drawn on top —
+    // a final pre-composed `award` image already has its own logo baked in. See the matching
+    // comment on MusoraAwardEndScreenItem's own setAward() call.
+    const logo = !award.award ? award.awardLogo : undefined;
+    awardFlip.setAward(
+      staticEarned
+        ? { front: award.award || award.awardTemplate || '', logo, brand: award.awardBrand }
+        : {
+            front: award.award || award.awardTemplate || '',
+            unearned: award.awardTemplateUnearned,
+            back: award.awardBack || award.awardBackTemplate,
+            logo,
+            brand: award.awardBrand,
+          },
+    );
+    return awardFlip;
+  }
 
-interface MethodSessionData {
-  lessons: {
-    thumbnail: string;
-    status: MethodSessionStatus;
-    /** When true, render this lesson with the locked overlay and label, regardless of status. */
-    need_access?: boolean;
-  }[];
-  sessionCompleted: boolean;
-  completedText: string;
-  nextLessonDelay: number;
   /**
-   * Optional UI variant hint.
-   * - 'locked' – disables the countdown auto-advance and primary CTA defaults to "Unlock Next Lesson".
-   *   Per-lesson lock overlays are driven by each lesson's `need_access` flag.
+   * Orchestrates the end screen's weekly/daily-ring + award reveal, per the end-screen-animation
+   * sequence (Weekly -> Daily -> Award -> fade to full end screen) and its data-driven exclusion
+   * rules:
+   * - Weekly is excluded if its goal was already met, or it didn't change this lesson (already
+   *   incremented earlier today).
+   * - Daily is excluded if its goal was already met, or (its increase wouldn't reach goal AND
+   *   weekly was excluded).
+   * - Award is excluded if none was passed, or it was already shown/earned on a prior screen.
+   * - If an award was passed, it (not the daily ring) is what the slot settles on.
+   * - If every leg above is excluded: skip the full-screen overlay/fade-in entirely and land
+   *   straight in the slot — the daily ring still plays its own small fill there if there's no
+   *   award; an already-shown award just renders statically.
+   *
+   * When something does play, it's staged as a centered/full-size overlay, then scaled +
+   * translated into `ringSlot`'s settled position while `revealTargets` fade in. Settle position
+   * and top-gap are both measured live (not replicated from Figma's px) since this layout is
+   * responsive.
    */
-  variant?: 'locked';
-  /** Override label for the primary action button (Play Now / Keep Going / Unlock Next Lesson). */
-  actionLabel?: string;
-  /** Override label for the secondary/cancel button. */
-  cancelLabel?: string;
-  /** Override the title shown when the session is complete. */
-  sessionCompletedTitle?: string;
-  /** When true, disable countdown and auto-advance, showing post-Cancel state instead. */
-  disableCountdown?: boolean;
-}
-
-class MusoraMethodSessionEndScreenItem extends MusoraStandardEndScreenItem {
-  data: MethodSessionData;
-  private nextLabelElement: DOM | null = null;
-  private cancelButtonElement: DOM | null = null;
-  private cancelButtonHandler: (() => void) | null = null;
-
-  constructor(config: MusoraStandardEndScreenItemConfig, data: MethodSessionData) {
-    super(config);
-    this.data = data;
-    if (!data.sessionCompleted && !data.disableCountdown && data.variant !== 'locked') {
-      this.setupTimer(data.nextLessonDelay);
-    } else {
-      // When countdown is disabled or sessionCompleted, set countdownValue to 0
-      this.countdownValue = 0;
+  private playRingIntro(
+    itemElement: DOM,
+    topRow: DOM,
+    ringSlot: DOM,
+    revealTargets: DOM[],
+    onSettled: () => void,
+  ): void {
+    const award = this.data.award;
+    if (!award && !this.data.dailyProgress && !this.data.weeklyProgress) {
+      // Progress genuinely absent (not just unchanged) and no award: nothing to show at all.
+      onSettled();
+      return;
     }
-  }
 
-  protected toDomElement(): DOM {
-    const itemElement = new DOM(
-      'div',
-      {
-        id: this.config.id || '',
-        class: this.getCssClasses(),
-      },
-      this,
-    );
+    const weeklyProgress = this.data.weeklyProgress ?? FALLBACK_RING_PROGRESS;
+    const dailyProgress = this.data.dailyProgress ?? FALLBACK_RING_PROGRESS;
+    const sequence: IMusoraEndScreenProgressRingsSequence = {
+      weeklyFrom: weeklyProgress.from,
+      weeklyTo: weeklyProgress.to,
+      dailyFrom: dailyProgress.from,
+      dailyTo: dailyProgress.to,
+      dailyGoal: dailyProgress.goal,
+    };
 
-    const topRow = new DOM('div', {
-      class: this.prefixCss('top-row'),
-    });
+    const includeWeekly = weeklyProgress.from < weeklyProgress.goal && weeklyProgress.from !== weeklyProgress.to;
+    const includeDaily =
+      dailyProgress.from < dailyProgress.goal && !(dailyProgress.to < dailyProgress.goal && !includeWeekly);
+    const includeAward = !!award && !award.alreadyEarned;
 
-    const backButton = new DOM('button', {
-      class: this.prefixCss('back-button'),
-    });
-
-    backButton.on('click', this.onBack.bind(this));
-
-    const topTitle = new DOM('div', {
-      class: this.prefixCss('top-title'),
-    }).html(
-      this.data.sessionCompleted
-        ? this.data.sessionCompletedTitle || 'Method Session Complete!'
-        : "Here's What To Do Today",
-    );
-
-    const closeButton = new DOM('button', {
-      class: this.prefixCss('close-button'),
-    });
-
-    closeButton.on('click', this.onClose.bind(this));
-
-    topRow.append(backButton);
-    topRow.append(topTitle);
-    topRow.append(closeButton);
-    itemElement.append(topRow);
-
-    // Center row with suggested lessons
-    const contentRow = new DOM('div', {
-      class: this.prefixCss('content-row'),
-    });
-
-    const thumbnailContainer = new DOM('div', {
-      class: this.prefixCss('thumbnail-container'),
-    });
-
-    contentRow.append(thumbnailContainer);
-
-    this.data.lessons.forEach((item, index) => {
-      // need_access takes priority over completion: if the user has lost access,
-      // show the lock even if they previously completed the lesson
-      const isLocked = item.need_access;
-      const isCompleted = !isLocked && (item.status === MethodSessionStatus.Completed || this.data.sessionCompleted);
-
-      const contentItem = new DOM('div', {
-        class: this.prefixCss('session-step'),
-      });
-
-      const thumbnail = new DOM('div', {
-        class: this.prefixCss('thumbnail'),
-      }).css({
-        'background-image': 'url(' + item.thumbnail + ')',
-      });
-
-      thumbnail.on('click', this.onCardPress.bind(this, index));
-
-      if (isLocked) {
-        const cover = new DOM('div', {
-          class: this.prefixCss('locked'),
-        });
-
-        thumbnail.append(cover);
-      } else if (isCompleted) {
-        const cover = new DOM('div', {
-          class: this.prefixCss('completed'),
-        });
-
-        thumbnail.append(cover);
+    if (!includeWeekly && !includeDaily && !includeAward) {
+      // Nothing earns a full-screen reveal — land directly in the slot, no overlay/fade-in.
+      if (award) {
+        ringSlot.append(this.buildAwardFlip(UP_NEXT_RING_SLOT_SIZE, award, true).getDomElement());
+      } else {
+        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
+        ringSlot.append(dailyRing.getDomElement());
+        dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal);
       }
+      onSettled();
+      return;
+    }
 
-      contentItem.append(thumbnail);
+    revealTargets.forEach(target => target.addClass(this.prefixCss('pre-reveal')));
 
-      if (!this.data.sessionCompleted) {
-        if (item.status === MethodSessionStatus.Next) {
-          // Render timer only if countdown is enabled and active (not disabled or completed)
-          const hasCountdown =
-            !this.data.disableCountdown && this.countdownValue !== undefined && this.countdownValue > 0;
-          const label = new DOM('div', {
-            class: hasCountdown ? `${this.prefixCss(`label`)} ${this.prefixCss('time')}` : `${this.prefixCss(`label`)}`,
-          }).html(hasCountdown ? 'Starting in ' : 'Up Next');
+    const stage = new DOM('div', { class: this.prefixCss('ring-intro-stage') });
+    const inner = new DOM('div', { class: this.prefixCss('ring-intro-inner') });
 
-          if (hasCountdown) {
-            const time = new DOM('span', {
-              class: this.prefixCss('timer'),
-            }).html(this.countdownValue.toString());
-            label.append(time);
-            this.nextLabelElement = label;
+    const showRings = includeWeekly || includeDaily;
+    const rings = showRings
+      ? new MusoraEndScreenProgressRings({
+          size: RING_INTRO_SIZE,
+          weeklyTotalSegments: this.data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+        })
+      : undefined;
+    // staticEarned here (not includeAward) because this is only ever the final-settle visual for
+    // an already-excluded (alreadyEarned) award riding along after an included weekly/daily leg —
+    // a genuinely new award plays its own flip below instead of landing statically.
+    const awardFlip = award ? this.buildAwardFlip(RING_INTRO_SIZE, award, !includeAward) : undefined;
+
+    let ringFace: DOM | undefined;
+    let awardFace: DOM | undefined;
+    if (rings && awardFlip) {
+      // Both legs play in sequence — cross-fade between the ring face and the award face (Figma
+      // doesn't define a transition for this combination, unlike the rings' own flip).
+      ringFace = new DOM('div', { class: this.prefixCss('ring-award-flip-face') }).addClass(
+        this.prefixCss('ring-award-flip-face-visible'),
+      );
+      awardFace = new DOM('div', { class: this.prefixCss('ring-award-flip-face') });
+      ringFace.append(rings.getDomElement());
+      awardFace.append(awardFlip.getDomElement());
+      inner.append(ringFace);
+      inner.append(awardFace);
+    } else if (rings) {
+      // getDomElement() must run first — it lazily builds the rings' own DOM, which
+      // primeBaseline() operates on directly; calling it before would be a silent no-op (0 ->
+      // baseline flash).
+      inner.append(rings.getDomElement());
+    } else if (awardFlip) {
+      inner.append(awardFlip.getDomElement());
+    }
+
+    rings?.primeBaseline(sequence, includeWeekly);
+    stage.append(inner);
+    itemElement.append(stage);
+
+    // One frame later, not synchronously: itemElement is still detached here (toDomElement, this
+    // method's caller, hasn't returned yet), so rects would read all-zero.
+    requestAnimationFrame(() => {
+      const itemRect = itemElement.get(0)!.getBoundingClientRect();
+      const topRowRect = topRow.get(0)!.getBoundingClientRect();
+      stage.css({ top: `${topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX}px` });
+    });
+
+    const settle = (): void => {
+      const introRect = inner.get(0)!.getBoundingClientRect();
+      const slotRect = ringSlot.get(0)!.getBoundingClientRect();
+      const scale = slotRect.width / introRect.width;
+      const dx = slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2);
+      const dy = slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2);
+
+      inner.get(0)!.style.setProperty('--ring-intro-settle-transform', `translate(${dx}px, ${dy}px) scale(${scale})`);
+      inner.get(0)!.style.setProperty('--ring-intro-settle-duration', `${RING_INTRO_SETTLE_DURATION_MS}ms`);
+      stage.addClass(this.prefixCss('ring-intro-settling'));
+
+      revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
+
+      // Countdown starts once the fade-in this just triggered has actually finished, not when it
+      // merely begins — otherwise it'd tick down underneath the reveal animation.
+      setTimeout(onSettled, RING_INTRO_SETTLE_DURATION_MS);
+    };
+
+    const playAwardThenSettle = (): void => {
+      if (!awardFlip) {
+        settle();
+        return;
+      }
+      if (ringFace && awardFace) {
+        ringFace.removeClass(this.prefixCss('ring-award-flip-face-visible'));
+        awardFace.addClass(this.prefixCss('ring-award-flip-face-visible'));
+      }
+      if (includeAward) {
+        awardFlip.playFlip(settle);
+      } else {
+        // Award was passed but already earned — ride along statically, no flip/celebration.
+        settle();
+      }
+    };
+
+    setTimeout(() => {
+      if (rings) {
+        rings.playSequence(sequence, { includeWeekly, includeDaily }, () => {
+          if (awardFlip) {
+            playAwardThenSettle();
+          } else {
+            settle();
           }
-
-          contentItem.append(label);
-        } else if (isLocked || item.status === MethodSessionStatus.Locked) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)} ${this.prefixCss('locked')}`,
-          }).html('Locked');
-
-          contentItem.append(label);
-        } else if (item.status === MethodSessionStatus.Completed) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)} ${this.prefixCss('completed')}`,
-          }).html('Completed');
-
-          contentItem.append(label);
-        } else if (item.status === MethodSessionStatus.Upcoming) {
-          const label = new DOM('div', {
-            class: `${this.prefixCss(`label`)}`,
-          }).html('Upcoming');
-
-          contentItem.append(label);
-        }
+        });
+      } else {
+        playAwardThenSettle();
       }
-
-      thumbnailContainer.append(contentItem);
-    });
-
-    if (this.data.sessionCompleted) {
-      const completeContainer = new DOM('div', {
-        class: this.prefixCss('complete-container'),
-      });
-
-      const completeImage = new DOM('div', {
-        class: this.prefixCss('complete-image'),
-      }).html('');
-
-      const completeText = new DOM('div', {
-        class: this.prefixCss('complete-text'),
-      }).html(this.data.completedText);
-
-      completeContainer.append(completeImage);
-      completeContainer.append(completeText);
-      contentRow.append(completeContainer);
-    }
-
-    itemElement.append(contentRow);
-
-    // Button row inside text area
-    const buttonRow = new DOM('div', {
-      class: this.prefixCss('button-row'),
-    });
-
-    const isLockedVariant = this.data.variant === 'locked';
-    const isCountdownDisabled = this.data.disableCountdown && !this.data.sessionCompleted;
-    let defaultCancelLabel = this.data.sessionCompleted ? 'Back to Home' : 'Cancel';
-    let defaultPlayNowLabel = this.data.sessionCompleted ? 'Keep Going' : 'Play Now';
-    if (isLockedVariant) {
-      defaultPlayNowLabel = 'Unlock Next Lesson';
-      // Locked has no countdown to cancel — secondary action goes straight to Replay.
-      defaultCancelLabel = 'Replay';
-    } else if (isCountdownDisabled) {
-      // When countdown is disabled, show Replay (post-Cancel state)
-      defaultCancelLabel = 'Replay';
-    }
-
-    const cancelButton = new DOM('button', {
-      class: this.prefixCss('cancel-button'),
-    }).html(this.data.cancelLabel || defaultCancelLabel);
-
-    if (isLockedVariant || isCountdownDisabled) {
-      cancelButton.on('click', this.onReplay.bind(this));
-    } else {
-      this.cancelButtonHandler = this.onCancel.bind(this);
-      cancelButton.on('click', this.cancelButtonHandler!);
-      this.cancelButtonElement = cancelButton;
-    }
-
-    const playNowButton = new DOM('button', {
-      class: this.prefixCss('play-now-button'),
-    }).html(this.data.actionLabel || defaultPlayNowLabel);
-
-    playNowButton.on('click', this.onAction.bind(this));
-
-    buttonRow.append(cancelButton);
-    buttonRow.append(playNowButton);
-
-    itemElement.append(buttonRow);
-
-    return itemElement;
-  }
-
-  onCancel(): void {
-    super.onCancel();
-    if (this.nextLabelElement) {
-      this.nextLabelElement.html('Up Next');
-      this.nextLabelElement.removeClass(this.prefixCss('time'));
-    }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
-      this.cancelButtonElement.html('Replay');
-      this.cancelButtonElement.off('click', this.cancelButtonHandler);
-      this.cancelButtonElement.on('click', this.onReplay.bind(this));
-    }
-  }
-
-  onStopCountdown(): void {
-    if (this.nextLabelElement) {
-      this.nextLabelElement.html('Up Next');
-      this.nextLabelElement.removeClass(this.prefixCss('time'));
-    }
-    if (this.cancelButtonElement && this.cancelButtonHandler) {
-      this.cancelButtonElement.html('Replay');
-      this.cancelButtonElement.off('click', this.cancelButtonHandler);
-      this.cancelButtonElement.on('click', this.onReplay.bind(this));
-    }
+    }, RING_INTRO_START_DELAY_MS);
   }
 }
 
 interface AwardData {
+  /** Header status title (e.g. "Great job! Learning Path Complete!"). */
+  title: string;
+  /** Override label for the primary action button (e.g. "Start Next Path"). */
+  actionLabel?: string;
   award?: string;
   awardTemplate?: string;
+  // "Unearned"/locked and "back" faces for the award-reveal flip (Figma:
+  // Custom-Goals-On-The-End-Screens, node 10601:225 "Award (spin)"). When either is missing, the
+  // flip is skipped and the earned artwork renders statically, same as before this existed.
+  awardTemplateUnearned?: string;
+  awardBack?: string;
+  awardBackTemplate?: string;
   awardLogo?: string;
   awardBrand?: string;
   lessons: number;
   minutes: number;
   skills: number;
   cancelLabel?: string;
+  /** Not shown by this layout today (stats take the slot instead) — kept for payload symmetry with UpNextData. */
+  dailyProgress?: RingProgress;
+  /** Not shown by this layout today (stats take the slot instead) — kept for payload symmetry with UpNextData. */
+  weeklyProgress?: RingProgress;
 }
 
 class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
@@ -1011,7 +1021,7 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
 
     const topTitle = new DOM('div', {
       class: this.prefixCss('top-title'),
-    }).html('Great job! Learning Path Complete!');
+    }).html(this.data.title);
 
     const closeButton = new DOM('button', {
       class: this.prefixCss('close-button'),
@@ -1030,32 +1040,48 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
     });
 
     const awardImage = this.data.award || this.data.awardTemplate;
-    const award = new DOM('div', {
-      class: this.prefixCss('award'),
-    });
 
     if (awardImage) {
-      award.css({
-        'background-image': 'url(' + awardImage + ')',
+      // Flip-capable (locked -> back -> earned) when both faces are present (Figma:
+      // Custom-Goals-On-The-End-Screens, node 10601:225 "Award (spin)"); otherwise
+      // MusoraAwardFlip.setAward lands directly on the earned face, same as the old static render.
+      const awardFlip = new MusoraAwardFlip();
+      awardFlip.setAward({
+        front: awardImage,
+        unearned: this.data.awardTemplateUnearned,
+        back: this.data.awardBack || this.data.awardBackTemplate,
+        // Template art (awardTemplate) is a blank badge shape — the brand logo must be drawn on
+        // top of it. A final pre-composed `award` image already has its own logo baked in, so
+        // skip the overlay there (matches the pre-animation static render's own condition).
+        logo: !this.data.award ? this.data.awardLogo : undefined,
+        brand: this.data.awardBrand,
       });
-    }
+      contentRow.append(awardFlip.getDomElement());
+      // Delayed so the flip plays after the end screen's own entry transition settles, not
+      // underneath it — same separation as MusoraEndScreenProgressRings' POC trigger below.
+      setTimeout(() => awardFlip.playFlip(), 400);
+    } else {
+      const award = new DOM('div', {
+        class: this.prefixCss('award'),
+      });
 
-    if (!this.data.award && this.data.awardLogo) {
-      const awardLogoClasses = [this.prefixCss('award-logo')];
-      if (this.data.awardBrand) {
-        awardLogoClasses.push(this.prefixCss(`award-logo-${this.data.awardBrand}`));
+      if (this.data.awardLogo) {
+        const awardLogoClasses = [this.prefixCss('award-logo')];
+        if (this.data.awardBrand) {
+          awardLogoClasses.push(this.prefixCss(`award-logo-${this.data.awardBrand}`));
+        }
+
+        award.append(
+          new DOM('div', {
+            class: awardLogoClasses.join(' '),
+          }).css({
+            'background-image': 'url(' + this.data.awardLogo + ')',
+          }),
+        );
       }
 
-      award.append(
-        new DOM('div', {
-          class: awardLogoClasses.join(' '),
-        }).css({
-          'background-image': 'url(' + this.data.awardLogo + ')',
-        }),
-      );
+      contentRow.append(award);
     }
-
-    contentRow.append(award);
 
     const info = new DOM('div', {
       class: this.prefixCss('info'),
@@ -1124,7 +1150,7 @@ class MusoraAwardEndScreenItem extends MusoraStandardEndScreenItem {
 
     const playNowButton = new DOM('button', {
       class: this.prefixCss('action-button'),
-    }).html('START NEXT PATH');
+    }).html(this.data.actionLabel || 'Start Next Path');
 
     playNowButton.on('click', this.onAction.bind(this));
 
