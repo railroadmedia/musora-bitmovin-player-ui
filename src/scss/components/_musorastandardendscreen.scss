@@ -319,22 +319,37 @@
       .#{$prefix}-content-row {
         display: flex;
         align-items: center;
+        // Ring slot + divider + next-lesson card sit as one group, centered on the screen.
+        justify-content: center;
 
         .#{$prefix}-up-next-ring-slot {
-          // Matches the 98px ring/award size configured in MusoraStandardEndScreen.ts
-          // (UP_NEXT_RING_SLOT_SIZE) — this slot only ever shows the settled, post-animation size.
-          width: 98px;
-          height: 98px;
+          // Resized from MusoraStandardEndScreen.ts (--ring-slot-size, 98-136px) to fit the player;
+          // the fallback is the smallest size. The full-screen reveal settles into this box.
+          width: var(--ring-slot-size, 98px);
+          height: var(--ring-slot-size, 98px);
           flex-shrink: 0;
           display: flex;
           align-items: center;
           justify-content: center;
           margin-right: $musora-space-16;
 
+          // Static (no full-screen reveal) ring/award: authored at 136px, scaled down to the slot.
+          .#{$prefix}-ring-slot-content {
+            flex-shrink: 0;
+            width: 136px;
+            height: 136px;
+            transform: scale(var(--ring-slot-scale, 0.7206));
+            transform-origin: center;
+
+            .#{$prefix}-award {
+              height: 136px;
+            }
+          }
+
           // Override the award item's clamp()-based responsive sizing when the award art is shown
           // here instead of in .musora-award-end-screen-item.
           .#{$prefix}-award {
-            height: 98px;
+            height: var(--ring-slot-size, 98px);
           }
         }
 
@@ -349,7 +364,7 @@
           display: flex;
           flex-direction: column;
           gap: $musora-space-8;
-          flex: 1;
+          flex: 0 1 auto;
           min-width: 0;
           margin-left: $musora-space-16;
 
@@ -370,8 +385,11 @@
           gap: $musora-space-8;
 
           .#{$prefix}-thumbnail {
-            width: 100px;
-            height: 56px;
+            // 100-175px wide, always 16:9 — the fixed height used to stretch it when a wider width
+            // override applied.
+            width: clamp(100px, 20vw, 175px);
+            height: auto;
+            aspect-ratio: 16 / 9;
             background-size: cover;
             background-position: center;
             border-radius: 4px;
@@ -379,6 +397,7 @@
           }
 
           .#{$prefix}-title {
+            max-width: 200px;
             font-size: 12px;
             font-weight: bold;
             color: $musora-primary-10;
@@ -389,7 +408,8 @@
         }
 
         // Legacy (unreleased/course-complete/locked) layout — unchanged big thumbnail + text area.
-        .#{$prefix}-thumbnail {
+        // Direct child only: the standard layout's card thumbnail must not pick these up.
+        > .#{$prefix}-thumbnail {
           width: 160px;
           height: auto;
           aspect-ratio: 16 / 9;
@@ -679,7 +699,7 @@
       }
 
       .#{$prefix}-content-row {
-        .#{$prefix}-thumbnail {
+        > .#{$prefix}-thumbnail {
           width: 60%;
           max-width: 340px;
         }
@@ -718,7 +738,7 @@
   }
 }
 
-// Tablet mode - constrain content items when tablet class is present
+// Tablet mode (tablet class)
 // This class is set via setTabletMode() method or 'setTabletMode' message from React Native
 .#{$prefix}-ui-musora-standard-end-screen.#{$prefix}-tablet {
   &.#{$prefix}-recommendations {
@@ -726,37 +746,15 @@
       position: relative;
     }
 
-    // Constrain the content items to be smaller and centered
+    // Content is held to the design viewport (767x427) and centered on larger screens; smaller
+    // screens still fill. The corner buttons stay in the header row, not pinned to the screen.
     .#{$prefix}-musora-up-next-end-screen-item,
     .#{$prefix}-musora-award-end-screen-item {
-      max-width: min(65vw, 600px);
-      max-height: 65vh;
-      width: auto;
-      height: auto;
-      min-width: min(400px, 60vw);
-      min-height: min(300px, 55vh);
+      width: 100%;
+      max-width: 767px;
+      height: 100%;
+      max-height: 427px;
       margin: auto;
-      border-radius: 8px;
-      overflow: visible;
-    }
-
-    > .#{$prefix}-container-wrapper {
-      .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-back-button,
-      .#{$prefix}-musora-award-end-screen-item .#{$prefix}-back-button {
-        position: absolute;
-        top: clamp(12px, 2vh, 20px);
-        left: clamp(12px, 2vw, 20px);
-        z-index: 1001;
-        display: flex !important;
-      }
-
-      .#{$prefix}-musora-up-next-end-screen-item .#{$prefix}-close-button,
-      .#{$prefix}-musora-award-end-screen-item .#{$prefix}-close-button {
-        position: absolute;
-        top: clamp(12px, 2vh, 20px);
-        right: clamp(12px, 2vw, 20px);
-        z-index: 1001;
-      }
     }
 
     .#{$prefix}-musora-up-next-end-screen-item {
@@ -770,7 +768,7 @@
 
     .#{$prefix}-musora-up-next-end-screen-item {
       .#{$prefix}-content-row {
-        .#{$prefix}-thumbnail {
+        > .#{$prefix}-thumbnail {
           width: 170px;
         }
       }
@@ -818,12 +816,45 @@
           gap: 8px;
           align-items: center;
 
-          .#{$prefix}-thumbnail {
+          > .#{$prefix}-thumbnail {
             width: 130px;
             height: auto;
             aspect-ratio: 16 / 9;
             flex-shrink: 0;
           }
+        }
+      }
+    }
+  }
+}
+
+// Roomy screens (design viewport 767x427 and up): the header title drops onto its own line below
+// the corner buttons, stays centered, grows to 24px and gets 32px of space before the content.
+// The end screen covers the whole screen, so height is the gate that matters; the width floor
+// keeps narrow portrait phones (tall but narrow) on the compact header.
+@media (min-width: 767px) and (min-height: 427px) {
+  .#{$prefix}-ui-musora-standard-end-screen.#{$prefix}-recommendations {
+    .#{$prefix}-musora-up-next-end-screen-item,
+    .#{$prefix}-musora-award-end-screen-item {
+      .#{$prefix}-top-row {
+        flex-wrap: wrap;
+        margin-bottom: 32px;
+
+        .#{$prefix}-back-button {
+          order: 1;
+          margin-right: auto;
+        }
+
+        .#{$prefix}-close-button {
+          order: 2;
+        }
+
+        .#{$prefix}-top-title {
+          order: 3;
+          flex: 0 0 100%;
+          margin-top: $musora-space-24;
+          text-align: center;
+          font-size: 24px;
         }
       }
     }
