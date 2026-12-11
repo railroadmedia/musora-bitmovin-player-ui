@@ -5,10 +5,11 @@ import { UIInstanceManager } from '../UIManager';
 import { HugeReplayButton } from './buttons/HugeReplayButton';
 import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
+import { onEndScreenMessage } from '../utils/MusoraEndScreenMessages';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
 import { IMusoraEndScreenProgressRingsSequence, MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
 import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
-import { setAnimationSoundsEnabled, setAnimationVolume } from './SoundEffects';
+import { setAnimationSoundsEnabled, setAnimationVolume, stopAllSoundEffects } from './SoundEffects';
 
 // RN Settings > Video Player Settings > Animations toggle — see the playRingIntro guard below.
 let animationsEnabled = true;
@@ -80,6 +81,23 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     );
   }
 
+  /** Stops any in-flight ring/award animation and its sounds. */
+  cancelAnimations(): void {
+    this.getComponents().forEach(component => {
+      if (component instanceof MusoraStandardEndScreenItem) {
+        component.cancelAnimations();
+      }
+    });
+    stopAllSoundEffects();
+  }
+
+  // Hiding by any route (app message, close button) must also stop the animation: its timers run
+  // independently of visibility, so otherwise the sounds keep playing for a screen that's gone.
+  hide(): void {
+    this.cancelAnimations();
+    super.hide();
+  }
+
   configure(player: PlayerAPI, uimanager: UIInstanceManager): void {
     super.configure(player, uimanager);
     const PlayerEvent = player.exports.PlayerEvent;
@@ -92,6 +110,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     };
 
     const clearRecommendations = () => {
+      this.cancelAnimations();
       for (const component of this.getComponents().slice()) {
         if (component instanceof MusoraStandardEndScreenItem) {
           this.removeComponent(component);
@@ -164,12 +183,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     // });
 
     if (window.bitmovin?.customMessageHandler) {
-      window.bitmovin.customMessageHandler.on('showUpNextEndScreen', (data?: string) => {
+      onEndScreenMessage('showUpNextEndScreen', (data?: string) => {
         if (data) {
           try {
             // Decode base64 data with proper UTF-8 handling
             const jsonString = decodeBase64UTF8(data);
             const parsed = JSON.parse(jsonString);
+
+            // Legacy end screen (MusoraStandardEndScreenLegacy) handles payloads without the app's flag.
+            if (!parsed.endScreenAnimationsEnabled) {
+              return;
+            }
 
             // Send confirmation back to React Native with decoded data
             if (window.bitmovin?.customMessageHandler) {
@@ -215,12 +239,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('showAwardEndScreen', (data?: string) => {
+      onEndScreenMessage('showAwardEndScreen', (data?: string) => {
         if (data) {
           try {
             // Decode base64 data with proper UTF-8 handling
             const jsonString = decodeBase64UTF8(data);
             const parsed = JSON.parse(jsonString);
+
+            // Legacy end screen (MusoraStandardEndScreenLegacy) handles payloads without the app's flag.
+            if (!parsed.endScreenAnimationsEnabled) {
+              return;
+            }
 
             if (window.bitmovin?.customMessageHandler) {
               window.bitmovin.customMessageHandler.sendAsynchronous(
@@ -263,11 +292,11 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('hideEndScreen', (data?: string) => {
+      onEndScreenMessage('hideEndScreen', (data?: string) => {
         this.hide();
       });
 
-      window.bitmovin.customMessageHandler.on('stopCountdown', () => {
+      onEndScreenMessage('stopCountdown', () => {
         this.getComponents().forEach(component => {
           if (component instanceof MusoraUpNextEndScreenItem) {
             component.stopTimer();
@@ -276,7 +305,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         });
       });
 
-      window.bitmovin.customMessageHandler.on('setTabletMode', (data?: string) => {
+      onEndScreenMessage('setTabletMode', (data?: string) => {
         const isTablet = data ? JSON.parse(data) : true;
         if (isTablet) {
           this.getDomElement().addClass(this.prefixCss('tablet'));
@@ -285,7 +314,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('setLandscapeMode', (data?: string) => {
+      onEndScreenMessage('setLandscapeMode', (data?: string) => {
         const isLandscape = data ? JSON.parse(data) : true;
         if (isLandscape) {
           this.getDomElement().addClass(this.prefixCss('landscape'));
@@ -295,17 +324,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
       });
 
       // RN settings toggle for the ring/award animations' sound effects (whoosh/chime/sparkle).
-      window.bitmovin.customMessageHandler.on('setAnimationSoundsEnabled', (data?: string) => {
+      onEndScreenMessage('setAnimationSoundsEnabled', (data?: string) => {
         setAnimationSoundsEnabled(data ? JSON.parse(data) : true);
       });
 
       // RN Settings > Audio Controls > Animation volume slider, 0 to 1 as a string.
-      window.bitmovin.customMessageHandler.on('setAnimationVolume', (data?: string) => {
+      onEndScreenMessage('setAnimationVolume', (data?: string) => {
         setAnimationVolume(data ? parseFloat(data) : 1);
       });
 
       // RN Settings > Video Player Settings > Animations toggle.
-      window.bitmovin.customMessageHandler.on('setAnimationsEnabled', (data?: string) => {
+      onEndScreenMessage('setAnimationsEnabled', (data?: string) => {
         setAnimationsEnabled(data ? JSON.parse(data) : true);
       });
     }
@@ -331,6 +360,13 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
   countdownTimer: NodeJS.Timeout;
   countdownValue: number;
 
+  private animationsCancelled = false;
+  // The thumbnail only takes presses once it's actually on screen — during the full-screen reveal
+  // its slot is hidden (and may be covered by the stage), so a tap there must not navigate.
+  private isRevealSettled = false;
+  private animationTimers: ReturnType<typeof setTimeout>[] = [];
+  private animationComponents: Component<ComponentConfig>[] = [];
+
   constructor(config: MusoraStandardEndScreenItemConfig) {
     super(config);
 
@@ -342,6 +378,45 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
       },
       this.config,
     );
+  }
+
+  protected markRevealSettled(): void {
+    this.isRevealSettled = true;
+  }
+
+  /** Thumbnail tap: asks the app to go to the next lesson, but only once the thumbnail is showing. */
+  onCardPress(index: number): void {
+    if (!this.isRevealSettled) {
+      return;
+    }
+    if (window.bitmovin?.customMessageHandler) {
+      window.bitmovin.customMessageHandler.sendAsynchronous('onCardPress', JSON.stringify({ index }));
+    }
+  }
+
+  /** Registers an animated component so cancelAnimations() can stop it. */
+  protected trackAnimated<T extends Component<ComponentConfig>>(component: T): T {
+    this.animationComponents.push(component);
+    return component;
+  }
+
+  private scheduleAnimation(callback: () => void, delayMs: number): void {
+    this.animationTimers.push(
+      setTimeout(() => {
+        if (!this.animationsCancelled) {
+          callback();
+        }
+      }, delayMs),
+    );
+  }
+
+  /** Stops the reveal sequence mid-flight (timers, ring/award animations); nothing after it fires. */
+  cancelAnimations(): void {
+    this.animationsCancelled = true;
+    this.animationTimers.forEach(timer => clearTimeout(timer));
+    this.animationTimers = [];
+    this.animationComponents.forEach(component => component.release());
+    this.animationComponents = [];
   }
 
   setupTimer(duration: number): void {
@@ -426,12 +501,6 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     }
   }
 
-  onCardPress(index: number): void {
-    if (window.bitmovin?.customMessageHandler) {
-      window.bitmovin.customMessageHandler.sendAsynchronous('onCardPress', JSON.stringify({ index }));
-    }
-  }
-
   /** Builds a {@link MusoraAwardFlip} for `award`, landing flip-capable (locked face, ready for
    * `playFlip`) or directly on the earned face (`staticEarned`) when it won't be flipped. */
   protected buildAwardFlip(
@@ -439,7 +508,7 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     award: NonNullable<UpNextData['award']>,
     staticEarned: boolean,
   ): MusoraAwardFlip {
-    const awardFlip = new MusoraAwardFlip({ size });
+    const awardFlip = this.trackAnimated(new MusoraAwardFlip({ size }));
     // Template art (awardTemplate) is a blank badge shape needing the brand logo drawn on top —
     // a final pre-composed `award` image already has its own logo baked in.
     const logo = !award.award ? award.awardLogo : undefined;
@@ -479,6 +548,9 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     // One frame later, not synchronously: itemElement is still detached here (caller hasn't
     // returned yet), so rects would read all-zero.
     requestAnimationFrame(() => {
+      if (this.animationsCancelled) {
+        return;
+      }
       const itemRect = itemElement.get(0)!.getBoundingClientRect();
       const topRowRect = topRow.get(0)!.getBoundingClientRect();
       const top = topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX;
@@ -491,6 +563,9 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     });
 
     const settle = (): void => {
+      if (this.animationsCancelled) {
+        return;
+      }
       const introRect = inner.get(0)!.getBoundingClientRect();
       const slotRect = slot.get(0)!.getBoundingClientRect();
       const scale = slotRect.width / introRect.width;
@@ -502,10 +577,10 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
       stage.addClass(this.prefixCss('ring-intro-settling'));
 
       revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
-      setTimeout(onSettled, RING_INTRO_SETTLE_DURATION_MS);
+      this.scheduleAnimation(onSettled, RING_INTRO_SETTLE_DURATION_MS);
     };
 
-    setTimeout(() => playAnimation(settle), RING_INTRO_START_DELAY_MS);
+    this.scheduleAnimation(() => playAnimation(settle), RING_INTRO_START_DELAY_MS);
   }
 
   /** Weekly -> Daily -> Award reveal sequence, with weekly/daily/award each excluded per their own
@@ -545,7 +620,7 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
       if (award) {
         slot.append(this.buildAwardFlip(UP_NEXT_RING_SLOT_SIZE, award, true).getDomElement());
       } else {
-        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
+        const dailyRing = this.trackAnimated(new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE }));
         slot.append(dailyRing.getDomElement());
         dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal, {
           silent: !animationsEnabled,
@@ -557,10 +632,12 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
 
     const showRings = includeWeekly || includeDaily;
     const rings = showRings
-      ? new MusoraEndScreenProgressRings({
-          size: RING_INTRO_SIZE,
-          weeklyTotalSegments: data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
-        })
+      ? this.trackAnimated(
+          new MusoraEndScreenProgressRings({
+            size: RING_INTRO_SIZE,
+            weeklyTotalSegments: data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+          }),
+        )
       : undefined;
     // staticEarned (not includeAward): an already-earned award rides along statically here;
     // a genuinely new one plays its own flip below instead.
@@ -810,6 +887,7 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
         [divider, nextLessonColumn, buttonRow],
         { dailyProgress: this.data.dailyProgress, weeklyProgress: this.data.weeklyProgress, award: this.data.award },
         () => {
+          this.markRevealSettled();
           if (this.shouldUseCountdown) {
             this.setupTimer(this.data.delay);
           }
@@ -877,7 +955,6 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     }).css({
       'background-image': `url(${this.data.thumbnail})`,
     });
-    thumbnail.on('click', this.onCardPress.bind(this, 0));
 
     if (this.data.variant === 'locked') {
       const lockedCover = new DOM('div', {
@@ -886,6 +963,11 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       thumbnail.append(lockedCover);
     }
 
+    // No full-screen reveal in these variants, so the thumbnail is visible from the start.
+    this.markRevealSettled();
+    if (this.data.variant !== EndScreenVariant.Unreleased) {
+      thumbnail.on('click', this.onCardPress.bind(this, 0));
+    }
     contentRow.append(thumbnail);
 
     // Text area with title, subtitle, and buttons

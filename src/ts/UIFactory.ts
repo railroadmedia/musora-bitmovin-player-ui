@@ -58,6 +58,7 @@ import { FocusableContainer } from './spatialnavigation/FocusableContainer';
 import { BrowserUtils } from './utils/BrowserUtils';
 import { RecommendationOverlayNavigationGroup } from './spatialnavigation/RecommendationOverlayNavigationGroup';
 import { MusoraStandardEndScreen } from './components/MusoraStandardEndScreen';
+import { MusoraStandardEndScreenLegacy } from './components/MusoraStandardEndScreenLegacy';
 import { CloseButton } from './components/buttons/CloseButton';
 import { BackButton } from './components/buttons/BackButton';
 import { PrerollSkipButton } from './components/buttons/PrerollSkipButton';
@@ -746,6 +747,7 @@ export function musoraSmallScreenUILayout(onOverlayReady?: (overlay: TouchContro
         return touchOverlay;
       })(),
       new MusoraStandardEndScreen(),
+      new MusoraStandardEndScreenLegacy(),
       controlBar,
       alwaysVisibleSeekBar,
       new MusoraLessonActionBar(),
