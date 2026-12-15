@@ -19,6 +19,9 @@ export interface MusoraEndScreenProgressRingsConfig extends ComponentConfig {
   strokeWidth?: number;
   /** Number of segments (days in the weekly goal) for the weekly ring. Default: 7. */
   weeklyTotalSegments?: number;
+  /** "No Goal" flags for each ring — see the ring configs. */
+  dailyNoGoal?: boolean;
+  weeklyNoGoal?: boolean;
 }
 
 /** Values for one {@link MusoraEndScreenProgressRings.playSequence} call. */
@@ -98,11 +101,13 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
     this.dailyRing = new MusoraDailyProgressRing({
       size: this.config.size,
       strokeWidth: this.config.strokeWidth,
+      noGoal: this.config.dailyNoGoal,
     });
     this.weeklyRing = new MusoraWeeklyProgressRing({
       size: this.config.size,
       strokeWidth: this.config.strokeWidth,
       totalSegments: this.config.weeklyTotalSegments,
+      noGoal: this.config.weeklyNoGoal,
     });
   }
 
