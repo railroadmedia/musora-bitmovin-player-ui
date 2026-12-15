@@ -81,6 +81,7 @@ export {
 } from './components/overlays/ErrorMessageOverlay';
 export { RecommendationOverlay } from './components/overlays/RecommendationOverlay';
 export { MusoraStandardEndScreen } from './components/MusoraStandardEndScreen';
+export { MusoraStandardEndScreenLegacy } from './components/MusoraStandardEndScreenLegacy';
 export { MusoraDailyProgressRing, MusoraDailyProgressRingConfig } from './components/MusoraDailyProgressRing';
 export { MusoraWeeklyProgressRing, MusoraWeeklyProgressRingConfig } from './components/MusoraWeeklyProgressRing';
 export {

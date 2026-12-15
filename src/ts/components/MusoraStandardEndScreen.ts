@@ -5,10 +5,11 @@ import { UIInstanceManager } from '../UIManager';
 import { HugeReplayButton } from './buttons/HugeReplayButton';
 import { RecommendationConfig } from '../UIConfig';
 import { PlayerAPI } from 'bitmovin-player';
+import { onEndScreenMessage } from '../utils/MusoraEndScreenMessages';
 import { MusoraAwardFlip } from './MusoraAwardFlip';
 import { IMusoraEndScreenProgressRingsSequence, MusoraEndScreenProgressRings } from './MusoraEndScreenProgressRings';
 import { MusoraDailyProgressRing } from './MusoraDailyProgressRing';
-import { setAnimationSoundsEnabled, setAnimationVolume } from './SoundEffects';
+import { setAnimationSoundsEnabled, setAnimationVolume, stopAllSoundEffects } from './SoundEffects';
 
 // RN Settings > Video Player Settings > Animations toggle — see the playRingIntro guard below.
 let animationsEnabled = true;
@@ -23,9 +24,14 @@ function setAnimationsEnabled(enabled: boolean): void {
  * @category Containers
  */
 
-// Settled, post-animation ring/award size (136 * the 0.72 scale keyframe). Progress rings settle
-// here via `playRingIntro`.
+// Smallest settled, post-animation ring/award size (136 * 0.72). The up-next slot grows from here
+// up to UP_NEXT_RING_SLOT_MAX_SIZE along with the full-screen reveal (see measureRingSizing).
 const UP_NEXT_RING_SLOT_SIZE = 98;
+const UP_NEXT_RING_SLOT_MAX_SIZE = 136;
+
+// Largest the full-screen reveal grows to on big players; it's authored at RING_INTRO_SIZE and
+// scaled, so nothing is re-laid-out.
+const RING_INTRO_MAX_SIZE = 200;
 
 // Authored, pre-animation ring size (136 * 0.72 = 98, UP_NEXT_RING_SLOT_SIZE above).
 const RING_INTRO_SIZE = 136;
@@ -42,9 +48,12 @@ const RING_INTRO_SETTLE_DURATION_MS = 480;
 // the $musora-space-24 token.
 const RING_INTRO_TOP_GAP_PX = 24;
 
-// Floor for the shrink-to-fit scale. Kept above UP_NEXT_RING_SLOT_SIZE's own 0.72 ratio so the
-// "big" reveal never ends up smaller than the slot it settles into.
-const RING_INTRO_MIN_SCALE = 0.8;
+// Slot size as a fraction of the reveal's on-screen size, and the reveal's scale bounds. The floor
+// is the slot's own ratio so the reveal never ends up smaller than the slot it settles into; a
+// higher floor overflows short players (narrow phones).
+const RING_SLOT_RATIO = UP_NEXT_RING_SLOT_SIZE / RING_INTRO_SIZE;
+const RING_INTRO_MIN_SCALE = RING_SLOT_RATIO;
+const RING_INTRO_MAX_SCALE = RING_INTRO_MAX_SIZE / RING_INTRO_SIZE;
 
 // Fallback for a caller setting only one of dailyProgress/weeklyProgress (MusoraApp always sends
 // both). All-zero, not a fabricated goal — absent progress means nothing to show.
@@ -80,6 +89,23 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     );
   }
 
+  /** Stops any in-flight ring/award animation and its sounds. */
+  cancelAnimations(): void {
+    this.getComponents().forEach(component => {
+      if (component instanceof MusoraStandardEndScreenItem) {
+        component.cancelAnimations();
+      }
+    });
+    stopAllSoundEffects();
+  }
+
+  // Hiding by any route (app message, close button) must also stop the animation: its timers run
+  // independently of visibility, so otherwise the sounds keep playing for a screen that's gone.
+  hide(): void {
+    this.cancelAnimations();
+    super.hide();
+  }
+
   configure(player: PlayerAPI, uimanager: UIInstanceManager): void {
     super.configure(player, uimanager);
     const PlayerEvent = player.exports.PlayerEvent;
@@ -92,6 +118,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     };
 
     const clearRecommendations = () => {
+      this.cancelAnimations();
       for (const component of this.getComponents().slice()) {
         if (component instanceof MusoraStandardEndScreenItem) {
           this.removeComponent(component);
@@ -164,12 +191,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
     // });
 
     if (window.bitmovin?.customMessageHandler) {
-      window.bitmovin.customMessageHandler.on('showUpNextEndScreen', (data?: string) => {
+      onEndScreenMessage('showUpNextEndScreen', (data?: string) => {
         if (data) {
           try {
             // Decode base64 data with proper UTF-8 handling
             const jsonString = decodeBase64UTF8(data);
             const parsed = JSON.parse(jsonString);
+
+            // Legacy end screen (MusoraStandardEndScreenLegacy) handles payloads without the app's flag.
+            if (!parsed.endScreenAnimationsEnabled) {
+              return;
+            }
 
             // Send confirmation back to React Native with decoded data
             if (window.bitmovin?.customMessageHandler) {
@@ -215,12 +247,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('showAwardEndScreen', (data?: string) => {
+      onEndScreenMessage('showAwardEndScreen', (data?: string) => {
         if (data) {
           try {
             // Decode base64 data with proper UTF-8 handling
             const jsonString = decodeBase64UTF8(data);
             const parsed = JSON.parse(jsonString);
+
+            // Legacy end screen (MusoraStandardEndScreenLegacy) handles payloads without the app's flag.
+            if (!parsed.endScreenAnimationsEnabled) {
+              return;
+            }
 
             if (window.bitmovin?.customMessageHandler) {
               window.bitmovin.customMessageHandler.sendAsynchronous(
@@ -263,11 +300,11 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('hideEndScreen', (data?: string) => {
+      onEndScreenMessage('hideEndScreen', (data?: string) => {
         this.hide();
       });
 
-      window.bitmovin.customMessageHandler.on('stopCountdown', () => {
+      onEndScreenMessage('stopCountdown', () => {
         this.getComponents().forEach(component => {
           if (component instanceof MusoraUpNextEndScreenItem) {
             component.stopTimer();
@@ -276,7 +313,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         });
       });
 
-      window.bitmovin.customMessageHandler.on('setTabletMode', (data?: string) => {
+      onEndScreenMessage('setTabletMode', (data?: string) => {
         const isTablet = data ? JSON.parse(data) : true;
         if (isTablet) {
           this.getDomElement().addClass(this.prefixCss('tablet'));
@@ -285,7 +322,7 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
         }
       });
 
-      window.bitmovin.customMessageHandler.on('setLandscapeMode', (data?: string) => {
+      onEndScreenMessage('setLandscapeMode', (data?: string) => {
         const isLandscape = data ? JSON.parse(data) : true;
         if (isLandscape) {
           this.getDomElement().addClass(this.prefixCss('landscape'));
@@ -295,17 +332,17 @@ export class MusoraStandardEndScreen extends Container<ContainerConfig> {
       });
 
       // RN settings toggle for the ring/award animations' sound effects (whoosh/chime/sparkle).
-      window.bitmovin.customMessageHandler.on('setAnimationSoundsEnabled', (data?: string) => {
+      onEndScreenMessage('setAnimationSoundsEnabled', (data?: string) => {
         setAnimationSoundsEnabled(data ? JSON.parse(data) : true);
       });
 
       // RN Settings > Audio Controls > Animation volume slider, 0 to 1 as a string.
-      window.bitmovin.customMessageHandler.on('setAnimationVolume', (data?: string) => {
+      onEndScreenMessage('setAnimationVolume', (data?: string) => {
         setAnimationVolume(data ? parseFloat(data) : 1);
       });
 
       // RN Settings > Video Player Settings > Animations toggle.
-      window.bitmovin.customMessageHandler.on('setAnimationsEnabled', (data?: string) => {
+      onEndScreenMessage('setAnimationsEnabled', (data?: string) => {
         setAnimationsEnabled(data ? JSON.parse(data) : true);
       });
     }
@@ -331,6 +368,14 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
   countdownTimer: NodeJS.Timeout;
   countdownValue: number;
 
+  private animationsCancelled = false;
+  // The thumbnail only takes presses once it's actually on screen — during the full-screen reveal
+  // its slot is hidden (and may be covered by the stage), so a tap there must not navigate.
+  private isRevealSettled = false;
+  private animationTimers: ReturnType<typeof setTimeout>[] = [];
+  private viewportCleanups: (() => void)[] = [];
+  private animationComponents: Component<ComponentConfig>[] = [];
+
   constructor(config: MusoraStandardEndScreenItemConfig) {
     super(config);
 
@@ -342,6 +387,80 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
       },
       this.config,
     );
+  }
+
+  protected markRevealSettled(): void {
+    this.isRevealSettled = true;
+  }
+
+  /** Thumbnail tap: asks the app to go to the next lesson, but only once the thumbnail is showing. */
+  onCardPress(index: number): void {
+    if (!this.isRevealSettled) {
+      return;
+    }
+    if (window.bitmovin?.customMessageHandler) {
+      window.bitmovin.customMessageHandler.sendAsynchronous('onCardPress', JSON.stringify({ index }));
+    }
+  }
+
+  /** Registers an animated component so cancelAnimations() can stop it. */
+  protected trackAnimated<T extends Component<ComponentConfig>>(component: T): T {
+    this.animationComponents.push(component);
+    return component;
+  }
+
+  /** Runs `callback` (once per frame at most) whenever the viewport changes — rotation, entering or
+   * leaving fullscreen — until cancelAnimations(). The app's landscape class lands a beat after the
+   * resize and changes padding without another one, so that class flipping counts too. */
+  private onViewportResize(itemElement: DOM, callback: () => void): void {
+    let frame = 0;
+    const run = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!this.animationsCancelled) {
+          callback();
+        }
+      });
+    };
+    addEventListener('resize', run);
+
+    // The item is still detached when it registers, so the root can only be found a frame later.
+    let observer: MutationObserver | undefined;
+    const attachFrame = requestAnimationFrame(() => {
+      const root = itemElement.get(0)?.closest(`.${this.prefixCss('ui-musora-standard-end-screen')}`);
+      if (root) {
+        observer = new MutationObserver(run);
+        observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+      }
+    });
+
+    this.viewportCleanups.push(() => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(attachFrame);
+      removeEventListener('resize', run);
+      observer?.disconnect();
+    });
+  }
+
+  private scheduleAnimation(callback: () => void, delayMs: number): void {
+    this.animationTimers.push(
+      setTimeout(() => {
+        if (!this.animationsCancelled) {
+          callback();
+        }
+      }, delayMs),
+    );
+  }
+
+  /** Stops the reveal sequence mid-flight (timers, ring/award animations); nothing after it fires. */
+  cancelAnimations(): void {
+    this.animationsCancelled = true;
+    this.animationTimers.forEach(timer => clearTimeout(timer));
+    this.animationTimers = [];
+    this.animationComponents.forEach(component => component.release());
+    this.animationComponents = [];
+    this.viewportCleanups.forEach(cleanup => cleanup());
+    this.viewportCleanups = [];
   }
 
   setupTimer(duration: number): void {
@@ -426,12 +545,6 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     }
   }
 
-  onCardPress(index: number): void {
-    if (window.bitmovin?.customMessageHandler) {
-      window.bitmovin.customMessageHandler.sendAsynchronous('onCardPress', JSON.stringify({ index }));
-    }
-  }
-
   /** Builds a {@link MusoraAwardFlip} for `award`, landing flip-capable (locked face, ready for
    * `playFlip`) or directly on the earned face (`staticEarned`) when it won't be flipped. */
   protected buildAwardFlip(
@@ -439,7 +552,7 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     award: NonNullable<UpNextData['award']>,
     staticEarned: boolean,
   ): MusoraAwardFlip {
-    const awardFlip = new MusoraAwardFlip({ size });
+    const awardFlip = this.trackAnimated(new MusoraAwardFlip({ size }));
     // Template art (awardTemplate) is a blank badge shape needing the brand logo drawn on top —
     // a final pre-composed `award` image already has its own logo baked in.
     const logo = !award.award ? award.awardLogo : undefined;
@@ -455,6 +568,32 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
           },
     );
     return awardFlip;
+  }
+
+  /** Fits the full-screen reveal (and the up-next slot derived from it) to the player: both grow
+   * with the space below the header, within their min/max sizes. */
+  private measureRingSizing(itemElement: DOM, topRow: DOM): { top: number; stageScale: number; slotSize: number } {
+    const itemRect = itemElement.get(0)!.getBoundingClientRect();
+    const topRowRect = topRow.get(0)!.getBoundingClientRect();
+    const top = topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX;
+    // itemElement is stretched to its .container-wrapper parent's content box (already net of
+    // that parent's own padding), so itemRect itself is the real safe/clipped boundary.
+    const availableHeight = itemRect.height - top - RING_INTRO_TOP_GAP_PX;
+    const stageScale = Math.min(
+      RING_INTRO_MAX_SCALE,
+      Math.max(RING_INTRO_MIN_SCALE, availableHeight / RING_INTRO_SIZE),
+    );
+    const slotSize = Math.min(
+      UP_NEXT_RING_SLOT_MAX_SIZE,
+      Math.max(UP_NEXT_RING_SLOT_SIZE, RING_INTRO_SIZE * stageScale * RING_SLOT_RATIO),
+    );
+    return { top, stageScale, slotSize };
+  }
+
+  private applyRingSlotSize(itemElement: DOM, slotSize: number): void {
+    const style = itemElement.get(0)!.style;
+    style.setProperty('--ring-slot-size', `${slotSize}px`);
+    style.setProperty('--ring-slot-scale', `${slotSize / RING_INTRO_SIZE}`);
   }
 
   /** Shared "stage big below topRow, run playAnimation, then scale+translate into slot's live
@@ -479,33 +618,69 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     // One frame later, not synchronously: itemElement is still detached here (caller hasn't
     // returned yet), so rects would read all-zero.
     requestAnimationFrame(() => {
-      const itemRect = itemElement.get(0)!.getBoundingClientRect();
-      const topRowRect = topRow.get(0)!.getBoundingClientRect();
-      const top = topRowRect.bottom - itemRect.top + RING_INTRO_TOP_GAP_PX;
-      // itemElement is stretched to its .container-wrapper parent's content box (already net of
-      // that parent's own padding), so itemRect itself is the real safe/clipped boundary.
-      const availableHeight = itemRect.height - top - RING_INTRO_TOP_GAP_PX;
-      const scale = Math.min(1, Math.max(RING_INTRO_MIN_SCALE, availableHeight / RING_INTRO_SIZE));
+      if (this.animationsCancelled) {
+        return;
+      }
+      const { top, stageScale, slotSize } = this.measureRingSizing(itemElement, topRow);
+      this.applyRingSlotSize(itemElement, slotSize);
       stage.css({ top: `${top}px` });
-      stage.get(0)!.style.setProperty('--ring-intro-stage-scale', `${scale}`);
+      stage.get(0)!.style.setProperty('--ring-intro-stage-scale', `${stageScale}`);
     });
 
-    const settle = (): void => {
+    // Points the ring at the slot's live rect (see below for why the stage scale is divided out).
+    const applySettleTransform = (): void => {
       const introRect = inner.get(0)!.getBoundingClientRect();
       const slotRect = slot.get(0)!.getBoundingClientRect();
+      if (introRect.width === 0) {
+        return;
+      }
       const scale = slotRect.width / introRect.width;
-      const dx = slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2);
-      const dy = slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2);
+      // `inner` sits inside the scaled stage, so its translate is in that scaled space: convert the
+      // on-screen distance back, or the ring lands short of the slot whenever the stage shrank.
+      const stageScale = introRect.width / (inner.get(0)!.offsetWidth || introRect.width);
+      const dx = (slotRect.left + slotRect.width / 2 - (introRect.left + introRect.width / 2)) / stageScale;
+      const dy = (slotRect.top + slotRect.height / 2 - (introRect.top + introRect.height / 2)) / stageScale;
 
       inner.get(0)!.style.setProperty('--ring-intro-settle-transform', `translate(${dx}px, ${dy}px) scale(${scale})`);
       inner.get(0)!.style.setProperty('--ring-intro-settle-duration', `${RING_INTRO_SETTLE_DURATION_MS}ms`);
-      stage.addClass(this.prefixCss('ring-intro-settling'));
-
-      revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
-      setTimeout(onSettled, RING_INTRO_SETTLE_DURATION_MS);
     };
 
-    setTimeout(() => playAnimation(settle), RING_INTRO_START_DELAY_MS);
+    let isSettled = false;
+    const settle = (): void => {
+      if (this.animationsCancelled) {
+        return;
+      }
+      applySettleTransform();
+      stage.addClass(this.prefixCss('ring-intro-settling'));
+      isSettled = true;
+
+      revealTargets.forEach(target => target.removeClass(this.prefixCss('pre-reveal')));
+      this.scheduleAnimation(onSettled, RING_INTRO_SETTLE_DURATION_MS);
+    };
+
+    // Rotation / fullscreen: refit the reveal and slot, and re-aim a ring that already landed.
+    this.onViewportResize(itemElement, () => {
+      if (itemElement.get(0)!.getBoundingClientRect().width === 0) {
+        return;
+      }
+      const { top, stageScale, slotSize } = this.measureRingSizing(itemElement, topRow);
+      this.applyRingSlotSize(itemElement, slotSize);
+      stage.css({ top: `${top}px` });
+      stage.get(0)!.style.setProperty('--ring-intro-stage-scale', `${stageScale}`);
+      if (!isSettled) {
+        return;
+      }
+      // Measure from the un-settled position, with no transition so it doesn't visibly swing.
+      const innerElement = inner.get(0)!;
+      innerElement.style.transition = 'none';
+      stage.removeClass(this.prefixCss('ring-intro-settling'));
+      applySettleTransform();
+      stage.addClass(this.prefixCss('ring-intro-settling'));
+      void innerElement.offsetWidth;
+      innerElement.style.transition = '';
+    });
+
+    this.scheduleAnimation(() => playAnimation(settle), RING_INTRO_START_DELAY_MS);
   }
 
   /** Weekly -> Daily -> Award reveal sequence, with weekly/daily/award each excluded per their own
@@ -517,6 +692,8 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     revealTargets: DOM[],
     data: { dailyProgress?: RingProgress; weeklyProgress?: RingProgress; award?: UpNextData['award'] },
     onSettled: () => void,
+    // The up-next slot resizes with the player; the award item's slot is sized by its own CSS.
+    dynamicSlot = false,
   ): void {
     const award = data.award;
     if (!award && !data.dailyProgress && !data.weeklyProgress) {
@@ -542,11 +719,25 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
 
     if (!animationsEnabled || (!includeWeekly && !includeDaily && !includeAward)) {
       // Nothing earns a full-screen reveal — land directly in the slot, no overlay/fade-in.
+      const slotSize = dynamicSlot ? RING_INTRO_SIZE : UP_NEXT_RING_SLOT_SIZE;
+      // Authored at full size and scaled to the slot, which is only measurable once attached.
+      const content = dynamicSlot ? new DOM('div', { class: this.prefixCss('ring-slot-content') }) : slot;
+      if (dynamicSlot) {
+        slot.append(content);
+        const fitSlot = (): void =>
+          this.applyRingSlotSize(itemElement, this.measureRingSizing(itemElement, topRow).slotSize);
+        requestAnimationFrame(() => {
+          if (!this.animationsCancelled) {
+            fitSlot();
+          }
+        });
+        this.onViewportResize(itemElement, fitSlot);
+      }
       if (award) {
-        slot.append(this.buildAwardFlip(UP_NEXT_RING_SLOT_SIZE, award, true).getDomElement());
+        content.append(this.buildAwardFlip(slotSize, award, true).getDomElement());
       } else {
-        const dailyRing = new MusoraDailyProgressRing({ size: UP_NEXT_RING_SLOT_SIZE });
-        slot.append(dailyRing.getDomElement());
+        const dailyRing = this.trackAnimated(new MusoraDailyProgressRing({ size: slotSize }));
+        content.append(dailyRing.getDomElement());
         dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal, {
           silent: !animationsEnabled,
         });
@@ -557,10 +748,12 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
 
     const showRings = includeWeekly || includeDaily;
     const rings = showRings
-      ? new MusoraEndScreenProgressRings({
-          size: RING_INTRO_SIZE,
-          weeklyTotalSegments: data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
-        })
+      ? this.trackAnimated(
+          new MusoraEndScreenProgressRings({
+            size: RING_INTRO_SIZE,
+            weeklyTotalSegments: data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+          }),
+        )
       : undefined;
     // staticEarned (not includeAward): an already-earned award rides along statically here;
     // a genuinely new one plays its own flip below instead.
@@ -810,10 +1003,12 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
         [divider, nextLessonColumn, buttonRow],
         { dailyProgress: this.data.dailyProgress, weeklyProgress: this.data.weeklyProgress, award: this.data.award },
         () => {
+          this.markRevealSettled();
           if (this.shouldUseCountdown) {
             this.setupTimer(this.data.delay);
           }
         },
+        true,
       );
 
       return itemElement;
@@ -877,7 +1072,6 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
     }).css({
       'background-image': `url(${this.data.thumbnail})`,
     });
-    thumbnail.on('click', this.onCardPress.bind(this, 0));
 
     if (this.data.variant === 'locked') {
       const lockedCover = new DOM('div', {
@@ -886,6 +1080,11 @@ class MusoraUpNextEndScreenItem extends MusoraStandardEndScreenItem {
       thumbnail.append(lockedCover);
     }
 
+    // No full-screen reveal in these variants, so the thumbnail is visible from the start.
+    this.markRevealSettled();
+    if (this.data.variant !== EndScreenVariant.Unreleased) {
+      thumbnail.on('click', this.onCardPress.bind(this, 0));
+    }
     contentRow.append(thumbnail);
 
     // Text area with title, subtitle, and buttons
