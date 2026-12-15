@@ -806,7 +806,7 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
         };
 
         if (rings) {
-          rings.playSequence(sequence, { includeWeekly, includeDaily }, () => {
+          rings.playSequence(sequence, { includeWeekly }, () => {
             if (awardFlip) {
               playAwardThenSettle();
             } else {
