@@ -271,8 +271,7 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
 
   private setGoalLabelText(): void {
     if (this.goalElement) {
-      // Figma: "{n} days goal" — lowercase, matching the dark-theme end screen exactly.
-      this.goalElement.textContent = `${this.totalSegments} ${this.totalSegments === 1 ? 'day' : 'days'} goal`;
+      this.goalElement.textContent = `out of ${this.totalSegments}`;
     }
   }
 
