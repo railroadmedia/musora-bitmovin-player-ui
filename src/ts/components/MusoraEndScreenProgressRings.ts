@@ -19,6 +19,9 @@ export interface MusoraEndScreenProgressRingsConfig extends ComponentConfig {
   strokeWidth?: number;
   /** Number of segments (days in the weekly goal) for the weekly ring. Default: 7. */
   weeklyTotalSegments?: number;
+  /** "No Goal" flags for each ring — see the ring configs. */
+  dailyNoGoal?: boolean;
+  weeklyNoGoal?: boolean;
 }
 
 /** Values for one {@link MusoraEndScreenProgressRings.playSequence} call. */
@@ -98,11 +101,13 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
     this.dailyRing = new MusoraDailyProgressRing({
       size: this.config.size,
       strokeWidth: this.config.strokeWidth,
+      noGoal: this.config.dailyNoGoal,
     });
     this.weeklyRing = new MusoraWeeklyProgressRing({
       size: this.config.size,
       strokeWidth: this.config.strokeWidth,
       totalSegments: this.config.weeklyTotalSegments,
+      noGoal: this.config.weeklyNoGoal,
     });
   }
 
@@ -157,19 +162,18 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
    * @param options.includeWeekly When false, the weekly face/flip is skipped entirely — the daily
    *   face is shown from the start (end-screen-animation-variants exclusion rules: weekly goal
    *   already met, or already incremented earlier today).
-   * @param options.includeDaily When false, the daily ring lands directly on `dailyTo` with no
-   *   fill reveal (goal already met earlier today) — it's still shown/flipped-to, just unanimated.
    * @param onSettled Fired once the daily ring has "landed" — safe to transition it elsewhere.
    */
   playSequence(
     values: IMusoraEndScreenProgressRingsSequence,
-    options: { includeWeekly: boolean; includeDaily: boolean },
+    options: { includeWeekly: boolean },
     onSettled?: () => void,
   ): void {
     this.clearSequenceTimers();
     this.primeBaseline(values, options.includeWeekly);
 
-    const dailyRevealFrom = options.includeDaily ? values.dailyFrom : values.dailyTo;
+    // Always from dailyFrom: an already-complete ring still has its overflow dot to travel.
+    const dailyRevealFrom = values.dailyFrom;
 
     if (!options.includeWeekly) {
       // Weekly face/flip already skipped by primeBaseline above — land straight on the daily face.

@@ -18,6 +18,8 @@ export interface MusoraDailyProgressRingConfig extends ComponentConfig {
   size?: number;
   /** Ring stroke width, in px. Default: 12. */
   strokeWidth?: number;
+  /** User chose "No Goal": the ring still fills against the default goal, but shows no goal subtext and never celebrates. */
+  noGoal?: boolean;
 }
 
 declare const window: {
@@ -301,7 +303,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
 
     // The goal line doesn't change mid-animation, so it's set once here, not per frame.
     if (this.goalElement) {
-      this.goalElement.textContent = `of ${Math.round(goal / 60)} min`;
+      this.goalElement.textContent = this.config.noGoal ? '' : `of ${Math.round(goal / 60)} min`;
     }
 
     if (options?.silent) {
@@ -380,6 +382,9 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
   // Switches every goal-reached visual on. `instant` skips the transitions (animateProgress
   // starting already past goal) via the `celebration-instant` CSS utility below.
   private applyGoalReachedState(instant: boolean): void {
+    if (this.config.noGoal) {
+      return;
+    }
     this.goalReached = true;
     this.celebration?.play(instant);
     // Matches the celebration's own `instant` gate — nothing to sync the chime/sparkle against.

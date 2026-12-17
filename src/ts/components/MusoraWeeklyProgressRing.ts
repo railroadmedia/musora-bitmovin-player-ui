@@ -22,6 +22,8 @@ export interface MusoraWeeklyProgressRingConfig extends ComponentConfig {
   totalSegments?: number;
   /** Visual gap between segments, in px. Default: 8. */
   gapSize?: number;
+  /** User chose "No Goal": label reads "this week" throughout and the ring never celebrates. */
+  noGoal?: boolean;
 }
 
 declare const window: {
@@ -271,7 +273,7 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
 
   private setGoalLabelText(): void {
     if (this.goalElement) {
-      this.goalElement.textContent = `out of ${this.totalSegments}`;
+      this.goalElement.textContent = this.config.noGoal ? 'this week' : `out of ${this.totalSegments}`;
     }
   }
 
@@ -358,7 +360,7 @@ export class MusoraWeeklyProgressRing extends Component<MusoraWeeklyProgressRing
 
   // Fires once, the first time all segments are filled.
   private checkGoalReached(): void {
-    if (this.goalReached) {
+    if (this.goalReached || this.config.noGoal) {
       return;
     }
     this.goalReached = true;

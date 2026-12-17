@@ -736,7 +736,9 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
       if (award) {
         content.append(this.buildAwardFlip(slotSize, award, true).getDomElement());
       } else {
-        const dailyRing = this.trackAnimated(new MusoraDailyProgressRing({ size: slotSize }));
+        const dailyRing = this.trackAnimated(
+          new MusoraDailyProgressRing({ size: slotSize, noGoal: dailyProgress.noGoal }),
+        );
         content.append(dailyRing.getDomElement());
         dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal, {
           silent: !animationsEnabled,
@@ -752,6 +754,8 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
           new MusoraEndScreenProgressRings({
             size: RING_INTRO_SIZE,
             weeklyTotalSegments: data.weeklyProgress?.goal ?? FALLBACK_WEEKLY_TOTAL_SEGMENTS,
+            dailyNoGoal: data.dailyProgress?.noGoal,
+            weeklyNoGoal: data.weeklyProgress?.noGoal,
           }),
         )
       : undefined;
@@ -806,7 +810,7 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
         };
 
         if (rings) {
-          rings.playSequence(sequence, { includeWeekly, includeDaily }, () => {
+          rings.playSequence(sequence, { includeWeekly }, () => {
             if (awardFlip) {
               playAwardThenSettle();
             } else {
@@ -833,6 +837,8 @@ interface RingProgress {
   from: number;
   to: number;
   goal: number;
+  /** User chose "No Goal": goal is the default, but the ring's goal copy is hidden/replaced. */
+  noGoal?: boolean;
 }
 
 interface UpNextData {
