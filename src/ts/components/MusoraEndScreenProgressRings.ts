@@ -1,10 +1,6 @@
 import { Component, ComponentConfig } from './Component';
 import { DOM } from '../DOM';
-import {
-  DAILY_RING_FULL_LOOP_DURATION_MS,
-  DAILY_RING_MIN_ANIMATION_DURATION_MS,
-  MusoraDailyProgressRing,
-} from './MusoraDailyProgressRing';
+import { getDailyRingDurationMs, MusoraDailyProgressRing } from './MusoraDailyProgressRing';
 import { MusoraWeeklyProgressRing } from './MusoraWeeklyProgressRing';
 
 /**
@@ -223,12 +219,7 @@ export class MusoraEndScreenProgressRings extends Component<MusoraEndScreenProgr
     if (values.dailyGoal <= 0) {
       return 0;
     }
-    const rawDurationMs =
-      Math.abs(values.dailyTo / values.dailyGoal - dailyRevealFrom / values.dailyGoal) *
-      DAILY_RING_FULL_LOOP_DURATION_MS;
-    // Mirrors MusoraDailyProgressRing.animateProgress's own floor — keeps onSettled's timing
-    // accurate to the ring's actual (floored) animation length instead of the unfloored estimate.
-    return rawDurationMs > 0 ? Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs) : 0;
+    return getDailyRingDurationMs(values.dailyTo / values.dailyGoal - dailyRevealFrom / values.dailyGoal);
   }
 
   private resetFlipState(): void {

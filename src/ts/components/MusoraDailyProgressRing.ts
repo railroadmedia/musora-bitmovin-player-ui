@@ -32,11 +32,35 @@ declare const window: {
 const GRADIENT_THRESHOLD = 0.95;
 
 // A full 0 -> 1 sweep takes this long; other spans scale proportionally for constant angular speed.
-// Exported so MusoraEndScreenProgressRings can compute a given animateProgress call's duration.
-export const DAILY_RING_FULL_LOOP_DURATION_MS = 1000;
+const DAILY_RING_FULL_LOOP_DURATION_MS = 1000;
 
 // Floor on the above — a tiny from/to delta would otherwise animate for an imperceptible instant.
-export const DAILY_RING_MIN_ANIMATION_DURATION_MS = 400;
+const DAILY_RING_MIN_ANIMATION_DURATION_MS = 400;
+
+// Long lessons can be many multiples of the goal; past ~2s the whoosh can't stretch to cover it.
+const DAILY_RING_MAX_ANIMATION_DURATION_MS = 2000;
+const DAILY_RING_MAX_LAPS = 2;
+
+/** Length of an animateProgress sweep spanning `span` rings (1 = one full loop). */
+export function getDailyRingDurationMs(span: number): number {
+  const rawDurationMs = Math.abs(span) * DAILY_RING_FULL_LOOP_DURATION_MS;
+  // Zero travel stays an instant no-op rather than being stretched to the minimum.
+  if (rawDurationMs <= 0) {
+    return 0;
+  }
+  return Math.min(DAILY_RING_MAX_ANIMATION_DURATION_MS, Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs));
+}
+
+// Drops whole laps beyond the max, so the ring still comes to rest at the same position.
+function getVisualTargetRatio(startRatio: number, targetRatio: number): number {
+  const span = targetRatio - startRatio;
+  if (span <= DAILY_RING_MAX_LAPS) {
+    return targetRatio;
+  }
+  const partialLap = span % 1;
+  // A whole number of laps (allowing float error) draws the full max, not just one.
+  return startRatio + (partialLap < 0.001 ? DAILY_RING_MAX_LAPS : 1 + partialLap);
+}
 
 // Below this *raw* (pre-floor) duration, playWhooshForSweep's capped time-stretch would sound
 // crushed — checked against the raw value so the sound stays gated out even past the floor above.
@@ -321,9 +345,7 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     this.animationStartRatio = startRatio;
     this.animationStartTime = Date.now();
     const rawDurationMs = Math.abs(this.targetRatio - startRatio) * DAILY_RING_FULL_LOOP_DURATION_MS;
-    // Only floor a real (non-zero) travel — from === to must stay a true instant no-op, not get
-    // stretched into a pointless minimum-length animation of nothing.
-    this.animationDurationMs = rawDurationMs > 0 ? Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs) : 0;
+    this.animationDurationMs = getDailyRingDurationMs(this.targetRatio - startRatio);
     this.setRatioProperty(this.displayedRatio);
     this.setTimeText(this.displayedRatio);
 
@@ -351,12 +373,15 @@ export class MusoraDailyProgressRing extends Component<MusoraDailyProgressRingCo
     const elapsed = Date.now() - this.animationStartTime;
     const progress = Math.min(1, elapsed / this.animationDurationMs);
     const settled = progress >= 1;
-    this.displayedRatio = settled
-      ? this.targetRatio
-      : this.animationStartRatio + (this.targetRatio - this.animationStartRatio) * dailyFillEase(progress);
+    const eased = settled ? 1 : dailyFillEase(progress);
+    const visualSpan = getVisualTargetRatio(this.animationStartRatio, this.targetRatio) - this.animationStartRatio;
+    // Overshoot is capped to a one-lap sweep's, so it doesn't grow with the distance travelled.
+    const overshoot = Math.max(0, eased - 1) * Math.min(visualSpan, 1);
+    this.displayedRatio = this.animationStartRatio + visualSpan * Math.min(eased, 1) + overshoot;
 
     this.setRatioProperty(this.displayedRatio);
-    this.setTimeText(this.displayedRatio);
+    // The timer counts the true time (not the trimmed laps) and never passes it.
+    this.setTimeText(this.animationStartRatio + (this.targetRatio - this.animationStartRatio) * Math.min(eased, 1));
     // Gated on the target, not displayedRatio — the back-ease overshoot can briefly exceed 1 even
     // when the target itself hasn't reached the goal.
     if (this.targetRatio >= 1) {

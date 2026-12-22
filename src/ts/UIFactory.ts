@@ -762,6 +762,8 @@ export function musoraSmallScreenUILayout(onOverlayReady?: (overlay: TouchContro
       PlayerUtils.PlayerState.Paused,
       PlayerUtils.PlayerState.Finished,
     ],
+    // The end screen takes over on finish, so controls stay away until the viewer taps.
+    hideUiOnFinished: true,
   });
 }
 

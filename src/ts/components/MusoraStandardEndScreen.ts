@@ -516,6 +516,8 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
     if (this.config.parentEndScreen) {
       this.config.parentEndScreen.hide();
     }
+    // Controls were hidden on finish; closing hands the player back to the viewer.
+    this.config.uimanager?.getUI().showUi();
   }
 
   onBack(): void {
