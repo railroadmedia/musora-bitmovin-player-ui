@@ -40,6 +40,9 @@ const RING_INTRO_SIZE = 136;
 // first.
 const RING_INTRO_START_DELAY_MS = 400;
 
+// Matches the end screen's hidden-animated($animation-duration * 2) fade-in in the SCSS.
+const END_SCREEN_FADE_IN_MS = 600;
+
 // Duration of the ring's scale+translate settle and the simultaneous content fade-in. The source
 // motion data didn't capture this leg's easing, so it reuses the flip's.
 const RING_INTRO_SETTLE_DURATION_MS = 480;
@@ -740,9 +743,13 @@ class MusoraStandardEndScreenItem extends Component<MusoraStandardEndScreenItemC
           new MusoraDailyProgressRing({ size: slotSize, noGoal: dailyProgress.noGoal }),
         );
         content.append(dailyRing.getDomElement());
-        dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal, {
-          silent: !animationsEnabled,
-        });
+        // Holds the starting value until the screen is fully visible.
+        dailyRing.animateProgress(dailyProgress.from, dailyProgress.from, dailyProgress.goal, { silent: true });
+        this.scheduleAnimation(() => {
+          dailyRing.animateProgress(dailyProgress.from, dailyProgress.to, dailyProgress.goal, {
+            silent: !animationsEnabled,
+          });
+        }, END_SCREEN_FADE_IN_MS);
       }
       onSettled();
       return;

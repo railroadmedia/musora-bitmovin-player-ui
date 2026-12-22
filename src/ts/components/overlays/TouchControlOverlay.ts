@@ -104,6 +104,7 @@ export class TouchControlOverlay extends Container<TouchControlOverlayConfig> {
   // Lesson-navigation visibility/disabled state set by the native host
   private lessonNavVisible: boolean = true;
   private seekingEnabled: boolean = true;
+  private isBufferingOverlayVisible: boolean = false;
   private lessonNavPrevDisabled: boolean = false;
   private lessonNavNextDisabled: boolean = false;
 
@@ -224,8 +225,6 @@ export class TouchControlOverlay extends Container<TouchControlOverlayConfig> {
       onSeekLabelTransitionEnd,
     );
 
-    let isBufferingOverlayVisible = false;
-
     const showPlaybackToggleButton = () => {
       this.playbackToggleButton.show();
       // Only show nav buttons if the native host hasn't hidden them
@@ -242,12 +241,12 @@ export class TouchControlOverlay extends Container<TouchControlOverlayConfig> {
     };
 
     uimanager.onBufferingShow.subscribe(() => {
-      isBufferingOverlayVisible = true;
+      this.isBufferingOverlayVisible = true;
       hidePlaybackToggleButton();
     });
 
     uimanager.onBufferingHide.subscribe(() => {
-      isBufferingOverlayVisible = false;
+      this.isBufferingOverlayVisible = false;
       if (this.areControlsVisible) {
         showPlaybackToggleButton();
       }
@@ -260,19 +259,9 @@ export class TouchControlOverlay extends Container<TouchControlOverlayConfig> {
 
     uimanager.onControlsShow.subscribe(() => {
       this.areControlsVisible = true;
-      if (!isBufferingOverlayVisible) {
+      if (!this.isBufferingOverlayVisible) {
         showPlaybackToggleButton();
       }
-    });
-
-    player.on(player.exports.PlayerEvent.PlaybackFinished, () => {
-      player.seek(0);
-      setTimeout(() => {
-        player.play('ui');
-      }, 100);
-      setTimeout(() => {
-        player.pause('ui');
-      }, 200);
     });
 
     this.touchControlEvents.onSeekBackward.subscribe(() => {
@@ -434,7 +423,7 @@ export class TouchControlOverlay extends Container<TouchControlOverlayConfig> {
   public setLessonNavState(show: boolean, prevDisabled: boolean, nextDisabled: boolean, disabledColor: string): void {
     this.lessonNavVisible = show;
 
-    if (show && this.areControlsVisible) {
+    if (show && this.areControlsVisible && !this.isBufferingOverlayVisible) {
       this.quickSeekBackwardButton.show();
       this.quickSeekForwardButton.show();
     } else {

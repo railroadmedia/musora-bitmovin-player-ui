@@ -84,10 +84,7 @@
   }
 
   &.#{$prefix}-player-state-finished {
-    .#{$prefix}-ui-titlebar,
-    .#{$prefix}-ui-hugeplaybacktogglebutton,
-    .#{$prefix}-ui-smallcenteredplaybacktogglebutton,
-    .#{$prefix}-ui-quickseekbutton {
+    .#{$prefix}-ui-hugeplaybacktogglebutton {
       display: none;
     }
   }
