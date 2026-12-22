@@ -144,3 +144,23 @@ $animation-duration: 0.3s !default;
  * Short animation duration
  */
 $animation-duration-short: $animation-duration * 0.5 !default;
+
+/**
+ * Musora end-screen palette (Figma: Custom-Goals-On-The-End-Screens --primary/* tokens)
+ */
+$musora-primary-1: #192233 !default;
+$musora-primary-3: #0c1524 !default;
+$musora-primary-4: #404b61 !default;
+$musora-primary-8: #ebeff5 !default;
+$musora-primary-9: #f6f8fc !default;
+$musora-primary-10: #fff !default;
+
+/**
+ * Musora end-screen spacing scale (Figma --space/* tokens)
+ */
+$musora-space-4: 4px !default;
+$musora-space-8: 8px !default;
+$musora-space-12: 12px !default;
+$musora-space-16: 16px !default;
+$musora-space-24: 24px !default;
+$musora-space-32: 32px !default;
