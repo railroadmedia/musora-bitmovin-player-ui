@@ -37,8 +37,8 @@ const DAILY_RING_FULL_LOOP_DURATION_MS = 1000;
 // Floor on the above — a tiny from/to delta would otherwise animate for an imperceptible instant.
 const DAILY_RING_MIN_ANIMATION_DURATION_MS = 400;
 
-// Long lessons can be many multiples of the goal; past ~2s the whoosh can't stretch to cover it.
-const DAILY_RING_MAX_ANIMATION_DURATION_MS = 2000;
+// Sweeps with laps trimmed take this long; past ~3.7s the whoosh can't stretch to cover it.
+const DAILY_RING_TRIMMED_DURATION_MS = 3500;
 const DAILY_RING_MAX_LAPS = 2;
 
 /** Length of an animateProgress sweep spanning `span` rings (1 = one full loop). */
@@ -48,7 +48,10 @@ export function getDailyRingDurationMs(span: number): number {
   if (rawDurationMs <= 0) {
     return 0;
   }
-  return Math.min(DAILY_RING_MAX_ANIMATION_DURATION_MS, Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs));
+  if (Math.abs(span) > DAILY_RING_MAX_LAPS) {
+    return DAILY_RING_TRIMMED_DURATION_MS;
+  }
+  return Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs);
 }
 
 // Drops whole laps beyond the max, so the ring still comes to rest at the same position.
