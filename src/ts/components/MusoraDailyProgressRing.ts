@@ -54,15 +54,15 @@ export function getDailyRingDurationMs(span: number): number {
   return Math.max(DAILY_RING_MIN_ANIMATION_DURATION_MS, rawDurationMs);
 }
 
-// Drops whole laps beyond the max, so the ring still comes to rest at the same position.
+// Keeps the max full laps plus the remainder, so the ring still comes to rest at the same position.
 function getVisualTargetRatio(startRatio: number, targetRatio: number): number {
   const span = targetRatio - startRatio;
   if (span <= DAILY_RING_MAX_LAPS) {
     return targetRatio;
   }
   const partialLap = span % 1;
-  // A whole number of laps (allowing float error) draws the full max, not just one.
-  return startRatio + (partialLap < 0.001 ? DAILY_RING_MAX_LAPS : 1 + partialLap);
+  // Float error can leave a whole number of laps just under 1, which would add a lap.
+  return startRatio + DAILY_RING_MAX_LAPS + (partialLap > 0.999 ? 0 : partialLap);
 }
 
 // Below this *raw* (pre-floor) duration, playWhooshForSweep's capped time-stretch would sound
