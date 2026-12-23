@@ -12,6 +12,8 @@ import { Component, ComponentConfig } from './Component';
 import { SettingsPanel } from './settings/SettingsPanel';
 import { SET_FULLSCREEN_STATE_MESSAGE } from './buttons/FullscreenToggleButton';
 
+const SHOW_CONTROLS_MESSAGE = 'showControls';
+
 declare const window: {
   bitmovin?: {
     customMessageHandler?: {
@@ -33,6 +35,10 @@ export interface UIContainerConfig extends ContainerConfig {
    * Default: 2 seconds (2000)
    */
   hideDelay?: number;
+  /**
+   * Hides the UI as soon as playback finishes instead of after `hideDelay`.
+   */
+  hideUiOnFinished?: boolean;
   /**
    * An array of player states in which the UI will not be hidden, no matter what the {@link hideDelay} is.
    */
@@ -371,7 +377,11 @@ export class UIContainer extends Container<UIContainerConfig> {
     });
     this.playerStateChange.subscribe((_, state) => {
       playerState = state;
-      if (this.hidingPrevented()) {
+      if (config.hideUiOnFinished && state === PlayerUtils.PlayerState.Finished) {
+        // Checked first: Finished also prevents auto-hiding, so controls stay once the viewer brings them up.
+        this.uiHideTimeout.clear();
+        this.hideUi(true);
+      } else if (this.hidingPrevented()) {
         // Entering a player state that prevents hiding and forces the controls to be shown
         this.uiHideTimeout.clear();
         this.showUi();
@@ -440,6 +450,9 @@ export class UIContainer extends Container<UIContainerConfig> {
         container.removeClass(this.prefixCss(UIContainer.FULLSCREEN));
       }
     });
+    // Sent by React Native when playback finishes with no end screen to take over.
+    window.bitmovin?.customMessageHandler?.on(SHOW_CONTROLS_MESSAGE, () => this.showUi());
+
     // Allow React Native to force-sync the CSS class when the native fullscreen
     // state changes without going through player.setViewMode().
     window.bitmovin?.customMessageHandler?.on(SET_FULLSCREEN_STATE_MESSAGE, (data?: string) => {
