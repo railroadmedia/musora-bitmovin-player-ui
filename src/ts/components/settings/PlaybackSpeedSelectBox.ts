@@ -38,8 +38,9 @@ const parsePayload = <T>(data?: string): Partial<T> => {
   }
 };
 
+// The iOS bridge reads the speed with Swift `as? Float`, which silently drops values a Float can't hold exactly.
 const applyPlaybackSpeed = (player: PlayerAPI, speed: number): void => {
-  player.setPlaybackSpeed(speed);
+  player.setPlaybackSpeed(Math.fround(speed));
   window.bitmovin?.customMessageHandler?.sendAsynchronous(
     PLAYBACK_SPEED_CHANGE_MESSAGE,
     JSON.stringify({ speed, atMs: Date.now() }),
