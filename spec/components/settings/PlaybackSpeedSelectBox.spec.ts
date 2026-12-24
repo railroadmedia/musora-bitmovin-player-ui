@@ -78,6 +78,16 @@ describe('PlaybackSpeedSelectBox speed guard', () => {
     expect(requests()).toEqual([]);
   });
 
+  it.each(['0.9', '1.1'])('sends %s as a Float32 value the iOS bridge accepts', key => {
+    selectBox.selectItem(key);
+
+    const [[sent]] = setPlaybackSpeed.mock.calls;
+    expect(sent).toBe(Math.fround(sent));
+    expect(sent).toBeCloseTo(parseFloat(key), 6);
+    expect(selectBox.getSelectedItem()).toBe(key);
+    expect(StorageUtils.getItem(STORAGE_KEY)).toBe(key);
+  });
+
   it('holds a move off 1x for the app while the guard is on', () => {
     send('setPlaybackSpeedGuard', { enabled: true });
 
